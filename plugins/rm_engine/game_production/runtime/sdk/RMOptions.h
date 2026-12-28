@@ -7,7 +7,16 @@
 //   rm::Options::Save();                                           // options.json に書く (ゲームを閉じても残る)
 //   rm::Options::Reset("accessibility");                           // ゲームの既定に戻す ("" で全部)
 //
-// 組はプラグインが出す: "accessibility" (プラグイン「アクセシビリティ」: 欄の名前はヘルプか Accessibility.h)、"quality" (3D の画質)。
+//   画面 (書き出したゲームで効く。エディターの Play では窓は変わらない。ウィンドウの大きさは、ウィンドウで表示しているときだけ):
+//   rm::Options::SetWindowMode(rm::WindowMode::Borderless);        // 次に描くときに変わる
+//   for (rm::ScreenSize s : rm::Options::Resolutions()) …          // このモニターで選べる大きさ
+//   rm::Options::SetResolution(1600, 900);
+//   rm::Options::SetVSync(false);  rm::Options::SetTargetFps(144);
+//   rm::Options::SetRenderScale(75);                               // 3D の絵を画面の 75% の細かさで描く (軽くなり、ぼやける)
+//   Alt+Enter は全画面とウィンドウを切り替え、表示のしかたを options.json に残す (スクリプトは要らない)。
+//
+// 組はプラグインが出す: "display" (画面: ゲーム制作)、"accessibility" (プラグイン「アクセシビリティ」: 欄の名前はヘルプか
+// Accessibility.h。音量 volumeMaster / volumeMusic / volumeEffects もここ)、"graphics" (3D の画質)。
 // 入っていない組・無い欄は既定の値 (def) を返し、Set は何もしない。
 #pragma once
 
@@ -17,8 +26,16 @@
 #include <cstdlib>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace rm {
+// 表示のしかた。Fullscreen と Borderless は、どちらもモニターの全体を枠なしの窓で覆う。
+enum class WindowMode { Windowed, Fullscreen, Borderless };
+struct ScreenSize {
+    int width = 0, height = 0;
+    bool operator==(const ScreenSize& o) const { return width == o.width && height == o.height; }
+    bool operator!=(const ScreenSize& o) const { return !(*this == o); }
+};
 namespace Options {
 namespace detail {
 inline const RmOptionsApi* Get() {
@@ -80,5 +97,34 @@ inline bool Reset(std::string_view group = {}) {
     const std::string g(group);
     return o && o->reset(Api()->ctx, g.c_str()) != 0;
 }
+
+// --- 画面 ("display" の組) ---
+inline WindowMode GetWindowMode() {
+    const std::string s = Text("display", "mode");
+    return s == "Fullscreen" ? WindowMode::Fullscreen : s == "Borderless" ? WindowMode::Borderless : WindowMode::Windowed;
+}
+inline bool SetWindowMode(WindowMode mode) {
+    return SetText("display", "mode", mode == WindowMode::Fullscreen ? "Fullscreen" : mode == WindowMode::Borderless ? "Borderless" : "Windowed");
+}
+// ウィンドウで表示しているときの大きさ。
+inline ScreenSize Resolution() { return {static_cast<int>(Number("display", "width")), static_cast<int>(Number("display", "height"))}; }
+inline bool SetResolution(int width, int height) { return SetNumber("display", "width", width) && SetNumber("display", "height", height); }
+inline std::vector<ScreenSize> Resolutions() {
+    const RmOptionsApi* o = detail::Get();
+    if (!o) return {};
+    int32_t w[64], h[64];
+    const uint32_t n = o->screenSizes(Api()->ctx, w, h, 64);
+    std::vector<ScreenSize> out;
+    for (uint32_t i = 0; i < n && i < 64; ++i) out.push_back({w[i], h[i]});
+    return out;
+}
+inline bool VSync() { return Bool("display", "vsync", true); }
+inline bool SetVSync(bool on) { return SetBool("display", "vsync", on); }
+// 垂直同期がオフのときの、1 秒のコマ数の上限 (1〜240)。
+inline int TargetFps() { return static_cast<int>(Number("display", "targetFps", 60)); }
+inline bool SetTargetFps(int fps) { return SetNumber("display", "targetFps", fps); }
+// 描く細かさ (%。50〜100): 3D の絵を画面の縦横の何 % で描いて引き伸ばすか (ゲーム UI と 2D はそのまま)。-1: 3D のゲームではない。
+inline int RenderScale() { return static_cast<int>(Number("graphics", "renderScale", -1)); }
+inline bool SetRenderScale(int percent) { return SetNumber("graphics", "renderScale", percent); }
 }  // namespace Options
 }  // namespace rm

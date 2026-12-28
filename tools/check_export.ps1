@@ -2,10 +2,12 @@
 # 書き出し (RM_Engine.exe --export-template: ウィンドウなし)、ゲームを --smoke で起動する (見えない窓で数フレーム。画面には出ない。
 # 終了コード 0)。書き出したフォルダも調べる: exe、Game.rmpak、.pdb がないこと、exe とスクリプトの DLL に
 # この PC のパスがないこと。終了コード 0 = どのゲームも書き出せて、走った。
-#   powershell -NoProfile -ExecutionPolicy Bypass -File tools\check_export.ps1 [-Config Release]
+#   powershell -NoProfile -ExecutionPolicy Bypass -File tools\check_export.ps1 [-Config Release] [-Part 1..4]
+# -Part N は 4 つに分けたうちの N 番目だけを調べる (4 つを同時に走らせると早い。4 つ全部で、-Part なしと同じ検査)。
+# 作業フォルダ (%TEMP%\rm_export_check_*) は、全部通ったら消す。失敗したときは調べられるように残す (次に走らせると作り直す)。
 # Visual Studio (書き出しがリンクに使う) と、作ったエンジン (tools\build.ps1) が要る。
 # エンジンのない別の PC (Windows Sandbox): docs/HOW_TO_TRY.md の「書き出したゲームを別の PC で」。
-param([ValidateSet('Debug', 'Release')][string]$Config = 'Release')
+param([ValidateSet('Debug', 'Release')][string]$Config = 'Release', [ValidateRange(0, 4)][int]$Part = 0)
 
 $ErrorActionPreference = 'Stop'
 # 起動するゲーム (乗り物のエンジン音など) は音を出さない (音を混ぜる仕事はそのまま。装置へ出す音量だけ 0: 音の AudioEngine)
@@ -16,8 +18,17 @@ if (-not (Test-Path $engine)) { Write-Host "check_export: エンジンがあり�
 # (作業フォルダの名前にこのリポジトリの場所の印を付ける: worktree を並べて同時に走らせても、互いのフォルダを消さない。
 # 印は場所で決まるので、走らせるたびに増えない - tests/Test.h の rmtest::TempPath と同じ考え)
 $mark = ([BitConverter]::ToString([Security.Cryptography.MD5]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($root.ToLowerInvariant()))) -replace '-', '').Substring(0, 8).ToLowerInvariant()
-$work = Join-Path $env:TEMP "rm_export_check_$mark"
+# (組ごとに別のフォルダ: 終わった組が自分の分を消しても、まだ走っているほかの組の分は残る)
+$work = Join-Path $env:TEMP $(if ($Part -gt 0) { "rm_export_check_${mark}_$Part" } else { "rm_export_check_$mark" })
 $log = Join-Path $env:LOCALAPPDATA 'RM_Engine\Logs\editor.log'
+if ($Part -gt 0) {
+    # (同時に走るほかの組と、エディターのログを取り合わない)
+    New-Item -ItemType Directory -Force $work | Out-Null
+    $log = Join-Path $work "editor_$Part.log"
+    $env:RM_BENCH_LOG = $log
+}
+# (組に分けて走らせるときは、ゲームのセーブのフォルダーを丸ごとは消さない: 同じ名前のゲームをほかの組が動かしている)
+function In-Part([int]$n) { return $Part -eq 0 -or $Part -eq $n }
 
 # 作者のプラグイン id: 検査するテンプレート
 $templates = @(
@@ -85,7 +96,11 @@ function Find-PcPath([string]$file, [string]$dir) {
     return $null
 }
 
+# (組 1 と 2: 見本を半分ずつ。3D の見本は、それを使う alt_enter と同じ組 4)
+$turn = 0
 foreach ($t in $templates) {
+    $turn = 3 - [Math]::Max($turn, 1)
+    if (-not (In-Part $(if ($t[2] -eq 'game_3d') { 4 } else { $turn }))) { continue }
     $dir = Join-Path $work $t[2]
     if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
     $p = Start-Process -FilePath $engine -ArgumentList @('--export-template', $t[0], $t[1], $t[2], "`"$dir`"") -PassThru | Wait-Limited -Seconds 1800
@@ -653,6 +668,8 @@ foreach ($t in $templates) {
     $pak = [Math]::Round((Get-Item (Join-Path $game 'Game.rmpak')).Length / 1KB, 1)
     Write-Host "OK  $($t[2]): $($exe[0].Name) ($size KB)・Game.rmpak ($pak KB) を書き出し、--smoke で起動して閉じました$sound"
 }
+# (ここから組 3 と 4: 作ったプロジェクトに手を入れてから書き出す検査)
+if (In-Part 3) {
 # スクリプトつきのゲーム: テンプレート 「ゲーム」 (見本のスクリプト ArrowMover) で、それをつけた
 # エンティティをシーンに置き、スクリプトを作って、プロジェクトを書き出し、ゲームを --smoke で動かす:
 # game.log にそのスクリプトの BeginPlay と、動いたフレーム数つきの EndPlay が出なければならない
@@ -1219,6 +1236,8 @@ if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
     }
 }
 
+}
+if (In-Part 4) {
 # マテリアルつきの 3D のゲーム: テンプレート 「3D のゲーム」 の箱に、色の絵 (docs/samples/models/house_walls.png)
 # を持つマテリアル (Assets/Materials/Red.rmmat) を付ける。書き出しはマテリアルとその絵を焼き (DDS)、ゲームは
 # それを読んで、絵つきで GPU に載せなければならない (game.log)。
@@ -1567,7 +1586,7 @@ if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
         $r = Start-Process -FilePath $exe[0].FullName -ArgumentList '--smoke' -PassThru | Wait-Limited -Seconds 180
         $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), $utf8)
         # 入力の部品 (入力欄・スライダー・トグル・スクロール) も読めて、スクリプトの rm::UI がその値を読める (見本の ControlValue)。
-        $ok = $r.ExitCode -eq 0 -and $gameLog.Contains('シーン 3 個。最初のシーン: Title') -and $gameLog.Contains('「はじめる」が押されました') -and
+        $ok = $r.ExitCode -eq 0 -and $gameLog.Contains('シーン 4 個。最初のシーン: Title') -and $gameLog.Contains('「はじめる」が押されました') -and
               $gameLog.Contains('シーンを切り替えました: Title → Game') -and -not $gameLog.Contains('rm::game_ui::') -and
               $gameLog.Contains('入力の部品の見本: 名前 = 「RM」') -and $gameLog.Contains('入力の部品の見本: 音量 = 0.70') -and
               $gameLog.Contains('入力の部品の見本: 効果音 = 1.00')
@@ -1621,6 +1640,129 @@ if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
     }
 }
 
-if ($failed -gt 0) { Write-Host "check_export: $failed 個が失敗しました"; exit 1 }
+# 設定の画面 (「ゲーム UI の見本」のシーン Options。HOW_TO_TRY 7-200): 遊ぶ人の設定 (options.json の "display") が枠なしの全画面の
+# ときに、窓がその形で始まり、「自動で試す」のスクリプトがウィンドウに変えると窓が小さくなり、答えが無いと全画面に戻る。
+$dir = Join-Path $work 'player_options'
+if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
+$p = Start-Process -FilePath $engine -ArgumentList @('--new-from-template', 'rm_engine', 'game_ui', 'ui_sample', "`"$dir`"") -PassThru | Wait-Limited -Seconds 1800
+$rmpf = Join-Path $dir 'Project\Project.rmpf'
+if ($p.ExitCode -ne 0 -or -not (Test-Path $rmpf)) {
+    Write-Host "NG  player_options: プロジェクトを作れませんでした。$log を見てください"
+    $failed++
+} else {
+    $utf8 = New-Object System.Text.UTF8Encoding $false
+    $text = [IO.File]::ReadAllText($rmpf, $utf8) -replace '"first"(\s*):(\s*)"[0-9a-f]{32}"', "`"first`"`$1:`$2`"d4a7e2b85c3f4e61a90b7d28c6f1530e`""
+    [IO.File]::WriteAllText($rmpf, $text, $utf8)
+    $sceneFile = Join-Path $dir 'Project\Assets\Scenes\Options.rmscene'
+    $text = [IO.File]::ReadAllText($sceneFile, $utf8) -replace '"selfTest": false', '"selfTest": true'
+    [IO.File]::WriteAllText($sceneFile, $text, $utf8)
+    $game = Join-Path $dir 'Game'
+    $p = Start-Process -FilePath $engine -ArgumentList @('--export', "`"$rmpf`"", "`"$game`"") -PassThru | Wait-Limited -Seconds 1800
+    $exe = @(Get-ChildItem $game -Filter *.exe -ErrorAction SilentlyContinue)
+    if ($p.ExitCode -ne 0 -or $exe.Count -ne 1) {
+        Write-Host "NG  player_options: 書き出せませんでした (終了コード $($p.ExitCode))。$log を見てください"
+        $failed++
+    } else {
+        # 置くのはこのゲームのセーブの所。前からあったファイルは後で戻し、無かったものは消す。
+        $optionsHome = Join-Path $env:LOCALAPPDATA $exe[0].BaseName
+        $madeHome = -not (Test-Path $optionsHome)
+        $optionsFile = Join-Path $optionsHome 'Saves\options.json'
+        New-Item -ItemType Directory -Force (Split-Path $optionsFile) | Out-Null
+        $before = if (Test-Path $optionsFile) { [IO.File]::ReadAllBytes($optionsFile) } else { $null }
+        [IO.File]::WriteAllText($optionsFile, '{"kind": "rm_engine.player_options", "format": 1, "groups": {"display": {"mode": "Borderless", "vsync": false, "targetFps": 144}}}', $utf8)
+        $r = Start-Process -FilePath $exe[0].FullName -ArgumentList '--smoke' -PassThru | Wait-Limited -Seconds 180
+        if ($madeHome -and $Part -eq 0) { Remove-Item -Recurse -Force $optionsHome -ErrorAction SilentlyContinue }
+        elseif ($before) { [IO.File]::WriteAllBytes($optionsFile, $before) }
+        else { Remove-Item $optionsFile -ErrorAction SilentlyContinue }
+        $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), $utf8)
+        $shapes = [regex]::Matches($gameLog, '画面: (\S+)・(\d+) x (\d+) ピクセル・垂直同期 なし・目標 144 FPS')
+        $ok = $r.ExitCode -eq 0 -and $gameLog.Contains('最初のシーン: Options') -and $gameLog.Contains('設定の画面の見本: 枠なしの全画面 → ウィンドウ') -and
+              $gameLog.Contains('設定の画面の見本: 試しました (OK)') -and $shapes.Count -eq 3 -and
+              $shapes[0].Groups[1].Value -eq '枠なしの全画面' -and $shapes[1].Groups[1].Value -eq 'ウィンドウ' -and $shapes[2].Groups[1].Value -eq '枠なしの全画面' -and
+              [int]$shapes[1].Groups[2].Value -lt [int]$shapes[0].Groups[2].Value -and $shapes[2].Groups[2].Value -eq $shapes[0].Groups[2].Value
+        if (-not $ok) {
+            Write-Host "NG  player_options: 遊ぶ人の設定の画面が効いていません (終了コード $($r.ExitCode))"
+            $gameLog -split "`n" | Select-Object -Last 14 | ForEach-Object { Write-Host "    $_" }
+            $failed++
+        } else {
+            Write-Host "OK  player_options: options.json の形 (枠なしの全画面 $($shapes[0].Groups[2].Value) x $($shapes[0].Groups[3].Value)) で始まり、ウィンドウ ($($shapes[1].Groups[2].Value) x $($shapes[1].Groups[3].Value)) に変えて、答えが無いので元に戻りました"
+        }
+    }
+}
+
+# Alt+Enter と描く細かさ (HOW_TO_TRY 7-201): 上で書き出した 3D の見本を、遊ぶ人の設定 (ウィンドウ・細かさ 50%) を置いて見えない窓で
+# 動かし、その窓に Alt+Enter の知らせを送る。窓が全画面に変わり、3D は半分の大きさのまま描き、表示のしかただけが options.json に残る。
+$game = Join-Path $work 'game_3d\Game'
+$exe = @(Get-ChildItem $game -Filter *.exe -ErrorAction SilentlyContinue)
+if ($exe.Count -ne 1) {
+    Write-Host 'NG  alt_enter: 3D の見本の書き出したゲームがありません'
+    $failed++
+} else {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class RmCheckWindow {
+    delegate bool Each(IntPtr window, IntPtr data);
+    [DllImport("user32.dll")] static extern bool EnumWindows(Each each, IntPtr data);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextLength(IntPtr window);
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
+    // そのプロセスの、題名のある窓 (見えない窓も) に Alt+Enter を送る。false: まだ窓が無い。
+    public static bool AltEnter(int process) {
+        IntPtr found = IntPtr.Zero;
+        EnumWindows((window, data) => {
+            uint owner;
+            GetWindowThreadProcessId(window, out owner);
+            if (owner != (uint)process || GetWindowTextLength(window) == 0) return true;
+            found = window;
+            return false;
+        }, IntPtr.Zero);
+        return found != IntPtr.Zero && PostMessage(found, 0x0104, (IntPtr)13, (IntPtr)(1 << 29));
+    }
+}
+'@
+    $utf8 = New-Object System.Text.UTF8Encoding $false
+    $optionsHome = Join-Path $env:LOCALAPPDATA $exe[0].BaseName
+    $madeHome = -not (Test-Path $optionsHome)
+    $optionsFile = Join-Path $optionsHome 'Saves\options.json'
+    New-Item -ItemType Directory -Force (Split-Path $optionsFile) | Out-Null
+    $before = if (Test-Path $optionsFile) { [IO.File]::ReadAllBytes($optionsFile) } else { $null }
+    [IO.File]::WriteAllText($optionsFile, '{"kind": "rm_engine.player_options", "format": 1, "groups": {"display": {"mode": "Windowed"}, "graphics": {"renderScale": 50}}}', $utf8)
+    $p = Start-Process -FilePath $exe[0].FullName -ArgumentList @('--bench', '60') -PassThru
+    $sent = $false
+    while (-not $sent -and -not $p.HasExited) {
+        $sent = [RmCheckWindow]::AltEnter($p.Id)
+        if (-not $sent) { Start-Sleep -Milliseconds 5 }
+    }
+    $r = $p | Wait-Limited -Seconds 180
+    $saved = [IO.File]::ReadAllText($optionsFile, $utf8)
+    if ($madeHome -and $Part -eq 0) { Remove-Item -Recurse -Force $optionsHome -ErrorAction SilentlyContinue }
+    elseif ($before) { [IO.File]::WriteAllBytes($optionsFile, $before) }
+    else { Remove-Item $optionsFile -ErrorAction SilentlyContinue }
+    $gameLog = [IO.File]::ReadAllText((Join-Path $game 'game.log'), $utf8)
+    $shapes = [regex]::Matches($gameLog, '画面: (\S+)・(\d+) x (\d+) ピクセル')
+    $scale = [regex]::Match($gameLog, '3D を描く細かさ: 画面の 50% \((\d+) x (\d+) ピクセル\)')
+    $ok = $r.ExitCode -eq 0 -and $sent -and $shapes.Count -eq 2 -and $shapes[0].Groups[1].Value -eq 'ウィンドウ' -and $shapes[1].Groups[1].Value -eq 'フルスクリーン' -and
+          $scale.Success -and [Math]::Abs([int]$scale.Groups[1].Value * 2 - [int]$shapes[1].Groups[2].Value) -le 1 -and
+          $saved -match '"mode":\s*"Fullscreen"' -and $saved -match '"renderScale":\s*50'
+    if (-not $ok) {
+        Write-Host "NG  alt_enter: Alt+Enter の切り替えか、描く細かさが効いていません (終了コード $($r.ExitCode)・送った: $sent)"
+        Write-Host "    $saved"
+        $gameLog -split "`n" | Select-Object -Last 14 | ForEach-Object { Write-Host "    $_" }
+        $failed++
+    } else {
+        Write-Host "OK  alt_enter: 書き出した 3D の見本が Alt+Enter でフルスクリーン ($($shapes[1].Groups[2].Value) x $($shapes[1].Groups[3].Value)) になり、3D は 50% ($($scale.Groups[1].Value) x $($scale.Groups[2].Value)) で描き、表示のしかたを options.json に残しました"
+    }
+}
+}
+
+if ($failed -gt 0) { Write-Host "check_export: $failed 個が失敗しました (作業フォルダは残してあります: $work)"; exit 1 }
+# 通ったので作業フォルダを消す。終わったばかりのゲームのファイルが少しの間つかまれていることがあるので、数回試す。
+# 消せなくても検査の結果は変えない。
+for ($i = 0; $i -lt 5 -and (Test-Path -LiteralPath $work); $i++) {
+    if ($i -gt 0) { Start-Sleep -Milliseconds 500 }
+    Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+}
+if (Test-Path -LiteralPath $work) { Write-Host "check_export: 作業フォルダを消せませんでした: $work" }
 Write-Host 'check_export: すべて書き出して起動できました'
 exit 0

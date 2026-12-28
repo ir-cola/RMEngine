@@ -10,6 +10,7 @@
 #include "platform/Win.h"
 #include "rm_engine/audio/editor/Describer.h"
 #include "rm_engine/audio/editor/MixerFileType.h"
+#include "rm_engine/audio/editor/SoundView.h"
 #include "rm_engine/audio/runtime/AudioEngine.h"
 
 #include <algorithm>
@@ -119,6 +120,7 @@ void RegisterEditor(editor::PluginRegistry& registry) {
     static const editor::AssetPreview kSound{asset::Kind::Audio, &DescribeSound, &PlaySound, &StopSound, &SoundPlaying};
     registry.Contribute(editor::kAssetPreviewPoint, kSound);
     RegisterMixerFileType(registry);  // .rmmixer (作成 ▸ ミキサー)
+    RegisterSoundView(registry);      // アセットのプレビュー (波形と流す操作)
 }
 
 }  // namespace rm::audio

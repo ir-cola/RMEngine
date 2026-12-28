@@ -116,7 +116,7 @@ struct EffectItem {
 RM_STRUCT(Label="エフェクト")
 struct Effect {
     RM_PROPERTY(Edit, Label="くり返す", Tooltip="一番遅い材料が終わったら、始めからもう一度 (焚き火・オーラ)。その場に出したエフェクトはくり返しません") bool loop = false;
-    RM_PROPERTY() std::vector<EffectItem> items;  // タブ「エフェクト」の段の順 (上から)
+    RM_PROPERTY(Label="材料") std::vector<EffectItem> items;  // タブ「エフェクト」の段の順 (上から)
 };
 
 // ファイル全体 (エフェクトの周りの種類と形式)。
@@ -124,7 +124,7 @@ RM_STRUCT(Label="エフェクトのファイル")
 struct EffectFile {
     RM_PROPERTY() std::string kind;
     RM_PROPERTY() int format = 1;
-    RM_PROPERTY() Effect effect;
+    RM_PROPERTY(Label="エフェクト") Effect effect;
 };
 
 // ファイル (.rmeffect): {"kind": "rm_engine.effect", "format": 1, "effect": {...}}。

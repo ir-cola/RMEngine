@@ -31,6 +31,7 @@
 namespace rm::game_production {
 
 class GlobalStore;
+struct GameSettings;
 
 // PluginRegistry の口: 項目は SystemInfo (static)。
 inline constexpr char kSystemPoint[] = "rm_engine.game_production.system";
@@ -91,6 +92,8 @@ struct SystemContext {
     const GlobalStore* globals = nullptr;
     // セーブのフォルダ (ScriptWorld::saveFolder。ゴーストのファイル。null: 無い = テスト)。
     const std::filesystem::path* saveFolder = nullptr;
+    // ゲームの設定 (読むだけ。物理の当たる組み合わせ …。Play 中に変えた値も見える。null: 無い = テスト)。
+    const GameSettings* settings = nullptr;
 };
 
 struct SystemInfo {
@@ -147,6 +150,8 @@ public:
     // システムが読むグローバル変数 (SystemContext::globals。ホストの ScriptWorld::globals: ホストより長く生きるもの)。
     void SetGlobals(const GlobalStore* globals) { globals_ = globals; }
     void SetSaveFolder(const std::filesystem::path* folder) { saveFolder_ = folder; }
+    // システムが読むゲームの設定 (SystemContext::settings。ホストのもの: ホストより長く生きるもの)。
+    void SetSettings(const GameSettings* settings) { settings_ = settings; }
     // 最後の Advance でシステムが頼んだフック (ScriptRunner::Deliver 用)。
     const std::vector<HookCall>& Hooks() const { return hooks_; }
     // 最後の Advance でシステムが送ったイベント (ホストが QueueSystemEvents で ScriptWorld に移す)。
@@ -168,6 +173,7 @@ private:
     const RuntimeRegistry* registry_ = nullptr;
     const GlobalStore* globals_ = nullptr;
     const std::filesystem::path* saveFolder_ = nullptr;
+    const GameSettings* settings_ = nullptr;
     int lastSteps_ = 0;
     // システムを 1 つ動かす (プロファイラが記録していれば時間を測る)。
     void Run(size_t index, SystemContext& ctx);

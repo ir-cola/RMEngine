@@ -616,3 +616,18 @@ RM_TEST(Vehicles_BicycleSoundFollowsSpeedAndPedaling) {
     v.speed = -1.5f;  // (下がる時も鳴る)
     CHECK(BicycleVoiceOf(v, s).tire.volume > 0);
 }
+
+// 当たる相手を選ぶ (physics の CollisionLayers.h): 車体もタイヤも、車のレイヤーと当たらない道には乗らない。Play 中に変えられる。
+RM_TEST(Vehicles_WheelsFollowTheCollisionLayer) {
+    Scene s = NewScene();
+    const int car = CarOnFloor(s);
+    physics::CollisionLayers layers;
+    physics::SetLayersApart(layers, "Ghost", "", true);
+    physics::WorldOf(s).SetLayers({"Ghost"}, layers);
+    Run(s, 120);
+    const float rest = Get<space3d::Transform>(s, car).position.y;
+    CHECK(rest > 0.2f);
+    s.Find(car)->data.layer = "Ghost";
+    Run(s, 60);
+    CHECK(Get<space3d::Transform>(s, car).position.y < rest - 2.f);
+}

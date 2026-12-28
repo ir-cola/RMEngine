@@ -1,5 +1,6 @@
 #include "rm_engine/game_x_particles/editor/Connector.h"
 
+#include "editor/assets/AssetViews.h"
 #include "editor/lang/Lang.h"
 #include "rm_engine/game_production/editor/ComponentLook.h"
 #include "rm_engine/game_production/editor/DebugPanel.h"
@@ -7,6 +8,7 @@
 #include "rm_engine/game_x_particles/editor/ParticleTab.h"
 #include "rm_engine/game_x_particles/runtime/ParticleStats.h"
 #include "rm_engine/game_x_particles/runtime/ParticleSystem.h"
+#include "rm_engine/particles/runtime/ParticleEffect.h"
 #include "rm_engine/particles/runtime/ParticlePlayer.h"
 
 #include <algorithm>
@@ -34,6 +36,11 @@ void ParticleLines(const game_production::DebugContext&, std::vector<game_produc
     }
     if (list.empty()) out.push_back({L"", editor::Tr(L"3D のビューにパーティクルが出ていません (止まっているときは、選んだものだけが出ます)")});
 }
+
+// アセットのプレビュー: エミッターとその値を、欄の名前で並べる (動く所は「パーティクル」のタブで見る)。
+std::unique_ptr<editor::AssetViewPart> OpenEffect(const editor::AssetViewRequest& request) {
+    return editor::MakeJsonView(request, &reflect::TypeOf<particles::EffectFile>());
+}
 }  // namespace
 
 void RegisterEditor(editor::PluginRegistry& registry) {
@@ -48,6 +55,8 @@ void RegisterEditor(editor::PluginRegistry& registry) {
     // デバッグ: ビューごとに、いくつのパーティクルを再生しているか。
     static const game_production::DebugInfoInfo kDebug{editor::TrKey(L"パーティクル"), 10, game_production::DebugTab::Performance, &ParticleLines};
     registry.Contribute(game_production::kDebugInfoPoint, kDebug);
+    static const editor::AssetViewer kEffect{.extensions = ".rmparticle", .open = &OpenEffect};
+    registry.Contribute(editor::kAssetViewPoint, kEffect);
 }
 
 }  // namespace rm::game_x_particles

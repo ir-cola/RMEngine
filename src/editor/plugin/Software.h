@@ -104,6 +104,7 @@ struct Inspectable {
     std::function<std::vector<InspectBlock>()> blocks;
     std::wstring addLabel;  // ブロックの下のボタン (例: "部品を足す") ...
     std::function<std::vector<w::Action>()> addMenu;  // ... とそのメニュー
+    std::string assetGuid;  // アセットを見せているとき、その id (プレビューがインスペクターの下に出す: PreviewView.h)
 
     // オブジェクト 1 つで、見出しは無し (ゲームの設定)。
     static Inspectable Single(const reflect::TypeDesc& type, std::function<reflect::EditTarget()> resolve, std::wstring title) {

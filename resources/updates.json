@@ -3,6 +3,88 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.264",
+      "date": "2026-12-28",
+      "items": [
+        {
+          "ja": "アセットのパネルの右側に、選んだファイルのプレビューが出ます。画像 (全体・等倍・拡大)・動く GIF・動画と音 (再生・位置・音量)・3D モデルとマテリアル (ドラッグで回す)・Markdown・文章とコード・フォント・シーンや Prefab などの中身。検索の隣の目のボタンで出し入れできます",
+          "en": "The Assets panel now previews the selected file on its right side: images (fit, 1:1, zoom), animated GIFs, video and sound (play, seek, volume), 3D models and materials (drag to rotate), Markdown, text and code, fonts, and the contents of scenes, prefabs and more. Toggle it with the eye button next to the search"
+        },
+        {
+          "ja": "プレビューの ⋮ から、置き場所をインスペクターの下に変えられます。↗ で別のウィンドウに出せて、閉じると元の場所に戻ります",
+          "en": "The preview's ⋮ menu can move it to the bottom of the Inspector. The ↗ button opens it in its own window, and closing that window puts it back"
+        },
+        {
+          "ja": ".tga と .psd の画像を読めるようになりました (ゲームの絵にも使えます。.psd は、レイヤーを重ねた 1 枚の絵として読みます)",
+          "en": ".tga and .psd images can now be read, also as game textures (a .psd is read as one picture with its layers merged)"
+        },
+        {
+          "ja": "3D: 2 つ目からの 3D の画面 (ゲームビュー・サムネイル・プレビュー) を初めて開いたときに、数秒止まるのを直しました",
+          "en": "3D: opening a second 3D picture (Game View, thumbnails, preview) for the first time no longer freezes for a few seconds"
+        }
+      ]
+    },
+    {
+      "version": "0.0.263",
+      "date": "2026-12-28",
+      "items": [
+        {
+          "ja": "3D のゲームで、描く細かさ (50〜100%) を下げて GPU を軽くできます。ゲーム UI は画面の大きさのままなのでぼやけません (ゲームの設定の「画質」と、遊ぶ人の設定 rm::Options::SetRenderScale)",
+          "en": "3D games can lower the render scale (50-100%) to lighten the GPU. Game UI keeps the screen's size, so it stays sharp (Quality in the game settings, and the player option rm::Options::SetRenderScale)"
+        },
+        {
+          "ja": "書き出したゲームで、Alt+Enter で全画面とウィンドウを切り替えられます。次に起動しても残ります",
+          "en": "In exported games, Alt+Enter switches between fullscreen and a window, and the choice is kept for the next start"
+        }
+      ]
+    },
+    {
+      "version": "0.0.262",
+      "date": "2026-12-27",
+      "items": [
+        {
+          "ja": "書き出したゲームで、遊ぶ人が表示のしかた (ウィンドウ・フルスクリーン・枠なし)・ウィンドウの大きさ・垂直同期・FPS の上限をゲームの中で変えられ、次に起動しても残ります (スクリプト: rm::Options::SetWindowMode など)",
+          "en": "In exported games, players can change the window mode (windowed, fullscreen, borderless), window size, vsync and FPS limit inside the game, and the choice is kept for the next start (scripts: rm::Options::SetWindowMode and more)"
+        },
+        {
+          "ja": "テンプレート「ゲーム UI の見本」に、画面と音量を変える設定の画面を足しました (表示を変えると、10 秒答えが無ければ元に戻ります)",
+          "en": "The Game UI sample template now has an options screen for the window and the volume (after changing the window it goes back in 10 seconds if nobody answers)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.261",
+      "date": "2026-12-27",
+      "items": [
+        {
+          "ja": "乗り物: 「遊びやすい」の飛行機が、止まりかけで機首を引き続けると回り続けるのを直しました (遅いときは機首が落ちる向きへ戻り、速さが戻るとまた飛べます)",
+          "en": "Vehicles: the \"Easy\" airplane no longer keeps spinning when you hold the nose up near a stall (when slow, the nose returns toward the way it is falling, and it flies again once it speeds up)"
+        },
+        {
+          "ja": "3D: 自作のシェーダーの材質が 2 つ以上ある動く物で、動きのブレと TAA の計算に別の材質の値が使われるのを直しました",
+          "en": "3D: moving objects with two or more materials that use custom shaders no longer use the wrong material's values for motion blur and TAA"
+        }
+      ]
+    },
+    {
+      "version": "0.0.260",
+      "date": "2026-12-27",
+      "items": [
+        {
+          "ja": "物理: 当たる相手をレイヤーごとに選べるようにしました。ゲームの設定 ▸ シーン設定 の「レイヤー」の下に「当たる組み合わせ」の表が出ます。チェックを外した組は通り抜けます (3D・2D・トリガー・キャラクター・乗り物・ラグドール・地形で同じ表。最初は全部当たります)",
+          "en": "Physics: you can now choose what collides with what, layer by layer. A table \"What collides with what\" appears under \"Layers\" in Game settings ▸ Scene settings. Unchecked pairs pass through each other (one table for 3D, 2D, triggers, characters, vehicles, ragdolls and terrain; at first everything collides)"
+        },
+        {
+          "ja": "スクリプト: rm::Physics の Raycast・SphereCast・OverlapSphere で、当たるレイヤーを選べるようにしました (rm::Physics::Mask(\"Ground\", \"Enemy\")・MaskExcept・MaskOf)。Play 中の SetLayer も当たりにすぐ効きます",
+          "en": "Scripts: Raycast, SphereCast and OverlapSphere in rm::Physics can now choose which layers they hit (rm::Physics::Mask(\"Ground\", \"Enemy\"), MaskExcept, MaskOf). SetLayer during Play also changes collisions right away"
+        },
+        {
+          "ja": "インスペクター: 物の「レイヤー」を、ゲームの設定の一覧から選べるようにしました (一覧が空のときは今までどおり文字で書きます)",
+          "en": "Inspector: a thing's \"Layer\" is now chosen from the list in the game settings (when the list is empty you type it as before)"
+        }
+      ]
+    },
+    {
       "version": "0.0.259",
       "date": "2026-12-23",
       "items": [

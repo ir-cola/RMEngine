@@ -227,6 +227,23 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 
 **どこで使うか**: `core/paint/Raster`・`core/paint/Stroke` (純粋。`tests/TestPaint.cpp`)・`plugins/rm_engine/illustration`。
 
+### 画像の形式を自分で読む (TGA・PSD) と GIF の重ね方 (2026-12-28。版 0.0.264)
+
+- Windows の画像の部品 (WIC) は `.tga` と `.psd` を読めない。形が決まっている (仕様が公開されている) ので、自分で読む (`platform/ImageFormats`)
+- **TGA**: 18 バイトの頭と、点の並び。同じ点が続くと「数と点 1 つ」に縮める (RLE)。上下・左右の向きは頭の 1 ビットずつ
+- **PSD**: 頭・色の表・付け足しの情報・レイヤー・**重ねた 1 枚の絵** の順。最後の 1 枚だけを読む (Photoshop の「互換性を優先」を外すと入らない)。色は R の面・G の面・B の面と分かれていて、行ごとに PackBits で縮んでいる
+- 長さや大きさはファイルの中の数なので**信じない**: 残りのバイトより大きければ読むのをやめる (壊れたファイルで落ちない)
+- **GIF**: 1 コマは「前のコマから変わった四角」だけのことが多い。前の絵に重ねて 1 枚にし、表示の後は「そのまま・消す・前に戻す」のどれかをしてから次へ (コマごとの disposal)
+
+### メモリの中のフォントを使う (DirectWrite の in-memory loader)
+
+- フォントを Windows に入れずに、読んだバイト列からその場で字を描く (`IDWriteInMemoryFontFileLoader`)。ゲームの UI とプレビューで同じ部品 (`platform/FontFile`)
+- 無い字は DirectWrite が別のフォントで代わりに描く。見本では「そのフォントの字」に見えてしまうので、`HasCharacter` で持っている字の行だけを出す
+
+### コンパイルしたシェーダーを使い回す
+
+- HLSL を GPU の命令に直す (`D3DCompile`) のは重く、3D のシェーダー全部で 4 秒ほど。3D の画面ごとに作り直していたので、文字と入口の名前が同じなら前の結果を使う。2 つ目からはほぼ 0 秒
+
 ## 4. UI の作り方
 
 ### 自作の即時モード UI (ImGui は使わない)
@@ -874,6 +891,7 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 - **決定論** — `JPH_CROSS_PLATFORM_DETERMINISTIC` を Release と Debug の両方で定義する (`src/RM.Common.props`。Jolt とエンジンで同じでないと、構造体の形が変わって壊れる)。同じ入力なら同じ結果 (浮動小数の計算の順を固定し、FMA などの速い命令を使わない)。リプレイや通信対戦の土台になる
 - **使い方の形** — `PhysicsSystem` (世界) に `Body` (剛体) を `BodyInterface` で足す。形は `BoxShape`・`SphereShape`・`CapsuleShape`・`MeshShape` (三角形の集まり。動かない物だけ)・`ScaledShape` (大きさ)・`RotatedTranslatedShape` (ずらし)。動き方は `Dynamic` (重力で落ちる)・`Static` (床や壁)・`Kinematic` (位置を外から動かす)。「層」(object layer) で、動かない物どうしは比べない。ぶつかった・離れたは `ContactListener` が教える (計算は複数のスレッドなので `mutex` で守る)。光線 (`RayCast`) で一番手前の物を調べる
 - **キャラクター** — `CharacterVirtual`: 剛体ではなく「形を動かして、ぶつかる所で止める」方式の人。坂 (登れる角度)・段差 (`ExtendedUpdate` の上がれる高さ)・地面に立っているか、を Jolt が計算する。ほかの物 (弾・トリガー) が当たれるように中に剛体を 1 つ持つ (`mInnerBodyShape`)
+- **当たる相手を選ぶ** (2026-12-27) — Jolt の物体は「レイヤー」の番号を 1 つ持ち、2 つの物体を調べる前に `ObjectLayerPairFilter::ShouldCollide(A, B)` を聞いてくる。ここで「いいえ」と答えれば、形の計算も押し合いも起きない (スクリプトの `OnHit` で無視するのは、押し合った後なので遅い)。番号は「物のレイヤー × 2 + 動く / 動かない」。答えは 32 bit の数を 32 個並べた表から 1 bit を読むだけ (`hits[A] >> B & 1`) なので、物が何万あってもほとんど重くならない。光線にも同じ 32 bit の印を渡す (1 bit = 1 つのレイヤー)。眠っている物体は調べ直さないので、レイヤーか表が変わったら起こす
 - **壁** — Jolt の型はプラグイン「物理」の `.cpp` の中だけ (`PhysicsWorld.cpp`)。外 (エディター・スクリプト・テスト) は `PhysicsWorld` の関数と、自分の型 (`Vec3`・部品の構造体) だけを見る。Jolt を替えるときはこのファイルだけ
 - **どこ** — `plugins/rm_engine/physics/runtime/PhysicsWorld.*` (テスト: `tests/TestPhysics.cpp`。1000 個の箱で 1 回の計算の時間を測って出す)
 - **Debug での Jolt の確認** (2026-11-26) — Jolt は Debug で作ると、使い方の間違いを確かめる (`JPH_ASSERT`)。外れると `JPH::AssertFailed` を呼び、true ならブレーク命令 (`int 3`) で止まる。何もつながないと文を出さずに止まるだけなので、`JoltOnce` で `JPH::AssertFailed` と `JPH::Trace` (Jolt の文) をエンジンのログへつないだ。これで見つかった間違い: 速い物を壁で止める `EMotionQuality::LinearCast` は、形の内側の半径 (`Shape::GetInnerRadius`) が 0 の形 (先の半径が 0 の円錐 = `TaperedCylinderShape`、凸包にしないメッシュ) では使えない → その形はふつうの動き (`Discrete`) にする。Release では確認が消えるので、Debug でしか止まらなかった
@@ -2397,6 +2415,14 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 - **遊ぶ人の設定 (`options.json`)** — セーブの所に 1 つ。`{"kind":"rm_engine.player_options","format":1,"groups":{"graphics":{...},"accessibility":{...}}}` のように組ごとにキーを持つ (書くのはゲームの既定と違う値だけ)。組はプラグインが口 (`kPlayerOptionPoint`) に足す (3D は「画質」)。知らない組・知らないキーは消さずに書き戻す (後で足すアクセシビリティの組や、新しい版の欄を古いゲームが消さない)
 - **作る人と遊ぶ人の 2 段** — ゲームの設定に既定の値と「遊ぶ人に選ばせる」。式 `LodBiasOf` は 1 か所で、書き出したゲームとエディターのゲームビューの両方が使う
 - **どこ** — `game_production/runtime/PlayerOptions.*`・`game_x_3d/runtime/GraphicsOptions.*`・`space3d/runtime/MeshLod.*` (`LodOfName`)・`Mesh.cpp` (`SortByMaterial` が段ごとに分ける)
+### 描く細かさ (render scale) と Alt+Enter (2026-12-28。版 0.0.263)
+
+- **描く細かさ (render scale / resolution scale)** — 3D の絵だけを画面より小さく描いて、最後に引き伸ばす。塗るピクセルの数は割合の 2 乗で減る (50% → 4 分の 1)。軽くなるのは GPU のピクセルの仕事だけで、影の地図・頂点・CPU の仕事は減らない
+- **UI は元の大きさ** — 3D は一度自分の絵に描いてから Direct2D の `DrawBitmap` で画面に貼っている。貼る先の四角はそのままで、絵だけを小さくするので、その上に描く UI の文字はぼけない。引き伸ばしは線形補間 (となりの色を混ぜる)
+- **Alt+Enter** — Windows では Alt と一緒のキーは `WM_SYSKEYDOWN` で来る。続く `WM_SYSCHAR` を Windows に渡すと警告の音が鳴るので、受け取って止める。DXGI にも同じ切り替えがあるが排他モードにするので切ってある (`DXGI_MWA_NO_ALT_ENTER`)
+- **その Enter をゲームに渡さない** — ゲームはキーの状態を直接読むので、離すまで「押していない」ことにする (先に Alt を離しても)
+- **どこ** — `game_x_3d/runtime/GraphicsOptions.*` (`RenderScaleOf`・`ScaledPixels`)・`GameDraw3D.cpp`、`src/game/Player.cpp`・`platform/Window.h` (`IsAltEnter`)・`game_production/runtime/Input.*` (`HideAltEnter`)
+
 ### 重力の場: 場所ごとの重力・Jolt の重力を 0 にして力で掛ける・形の一番近い面・キャラクターの上を回す・遅れて回る上 (2026-12-17。版 0.0.205〜0.0.206。docs/GRAVITY.md)
 
 - **何か** — 「星の中心へ落ちる」「筒の内側に立つ」のように、場所ごとに重力の向きと強さを変える部品。星のまわりを一周歩ける (キャラクター・簡易移動・簡易カメラも上を合わせる)
@@ -2473,6 +2499,9 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 
 | 日付 | 足したこと |
 |---|---|
+| 2026-12-28 | TGA / PSD を自分で読む・GIF の重ね方・メモリの中のフォント・コンパイルしたシェーダーの使い回し を足した |
+| 2026-12-28 | 描く細かさ (render scale) と Alt+Enter (WM_SYSKEYDOWN・その Enter を隠す) を足した |
+| 2026-12-27 | Jolt の「当たる相手を選ぶ」(レイヤーの組の表・32 bit の印・眠っている物を起こす) を足した |
 | 2026-12-23 | 絵に「これまで」を覚えさせる (前の絵を読んで次を書く・世界に固定したテクセル・溜めてから足す・重さを交互に計る) を足した |
 | 2026-12-23 | GPU で作った形を取っておいて描く (Compute Shader で三角形を詰める・間接描画・地図の印) を足した |
 | 2026-12-20 | エフェクト (材料を時間の帯に並べる・時計を 1 つに・くり返しても粒が消えない・形をシェーダーで作る板・輪を CPU で三角形に) を足した |

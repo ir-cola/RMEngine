@@ -30,7 +30,7 @@ bool TakeRootMotion(game_production::Scene& scene, int entity, Vec3 worldMove, f
 std::optional<game_x_animation::GroundHit> CastGround(game_production::Scene& scene, Vec3 from, Vec3 dir, float max, int ignore) {
     physics::PhysicsWorld* w = physics::FindWorldOf(scene);  // (まだ物理が動いていない: 地面は分からない)
     if (!w) return std::nullopt;
-    const auto hit = w->Raycast(from, dir, max, ignore);
+    const auto hit = w->Raycast(from, dir, max, ignore, w->LayersHitBy(scene, ignore));  // (体が通り抜ける物に足を乗せない)
     if (!hit) return std::nullopt;
     return game_x_animation::GroundHit{hit->point, hit->normal};
 }

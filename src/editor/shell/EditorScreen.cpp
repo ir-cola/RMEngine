@@ -11,6 +11,7 @@
 #include "editor/help/HelpPage.h"
 #include "editor/plugin/Plugins.h"
 #include "editor/shell/FloatWindow.h"
+#include "editor/shell/PreviewWindow.h"
 #include "editor/shell/ShapedWindow.h"
 #include "editor/widgets/Theme.h"
 #include "platform/Shell.h"
@@ -100,6 +101,8 @@ EditorScreen::EditorScreen(App& app, Project project) : ScreenWindow(app), proje
     // 以降はすべて Worker で走る (AssetLibrary)。
     assets_->LookNow();
     thumbnails_ = std::make_unique<Thumbnails>(app_.Gfx(), app_.GetPlugins().Registry(), project_.AssetsDir());
+    preview_ = std::make_unique<PreviewView>(*assets_, *thumbnails_, app_.GetPlugins().Registry(), [this] { RedrawAll(); });
+    preview_->onPopup = [this](bool) { Defer([this] { SyncPreviewWindow(); }); };
     BuildWorkspaces();
     LoadSoftwareData();
     help_.SetGfx(&app_.Gfx());
@@ -145,6 +148,7 @@ void EditorScreen::OnLookChanged() {
     ScreenWindow::OnLookChanged();
     help_.SetLibrary(LoadHelpLibrary(app_.GetPlugins()), lang::Current() == lang::Language::English);  // (言語が変わったかもしれない)
     for (auto& f : floats_) f->OnLookChanged();
+    if (previewWindow_) previewWindow_->OnLookChanged();
     UpdateTitle();
 }
 
@@ -163,6 +167,7 @@ void EditorScreen::OnTimer(UINT_PTR id) {
 void EditorScreen::Close() {
     if (Hwnd()) KillTimer(Hwnd(), kAutoSaveTimer);
     CloseFloats();
+    if (previewWindow_) previewWindow_->Close();
     ScreenWindow::Close();
     if (lock_) lock_->Release();  // これで別の RM Engine がプロジェクトを開ける
 }
@@ -177,6 +182,7 @@ void EditorScreen::ShowError(std::wstring message) {
 void EditorScreen::RedrawAll() {
     Invalidate();
     for (auto& f : floats_) f->Invalidate();
+    if (previewWindow_) previewWindow_->Invalidate();
 }
 
 // ---------------------------------------------------------------------------
@@ -502,6 +508,7 @@ void EditorScreen::LoadLayout() {
     }
     help_.LoadState(layoutDoc_.Get("help"));
     console_.LoadState(layoutDoc_.Get("console"));
+    preview_->LoadState(layoutDoc_.Get("preview"));
     if (broken) log::Warn("パネルの配置を一部読めなかったので、最初の配置で開きます: {}", PathToUtf8(file));
     LoadSharedLayouts();
     const json::Value& active = layoutDoc_.Get("active");
@@ -617,6 +624,9 @@ void EditorScreen::SaveLayout() {
     layoutDoc_.Set("help", help_.SaveState());  // (ヘルプのタブ・見ていたページ・開いた木: どのソフトでも同じ 1 つ)
     layoutDoc_.Set("console", console_.SaveState());  // (コンソールの自動スクロールと表示するレベル: どのソフトでも同じ 1 つ)
 
+    if (previewWindow_) preview_->window = previewWindow_->Rect();
+    layoutDoc_.Set("preview", preview_->SaveState());  // (アセットのプレビューの置き場所と大きさ: どのソフトでも同じ 1 つ)
+
     const fs::path file = LayoutFile();
     std::error_code ec;
     fs::create_directories(file.parent_path(), ec);
@@ -699,6 +709,40 @@ void EditorScreen::DrawFloating(ui::Context& c, float width, float height, Float
     c.SetInputEnabled(true);
     ForwardDrag(c, window.Hwnd(), width, height);
     FlushAssetEdits(c);
+    w::EndDragFrame(c);
+}
+
+void EditorScreen::SyncPreviewWindow() {
+    if (!preview_->Popped()) {
+        if (!previewWindow_) return;
+        preview_->window = previewWindow_->Rect();
+        previewWindow_->Close();
+        previewWindow_.reset();
+    } else if (previewWindow_) {
+        SetForegroundWindow(previewWindow_->Hwnd());
+    } else {
+        previewWindow_ = std::make_unique<PreviewWindow>(app_, *this);
+        if (!previewWindow_->Open(preview_->window, Hwnd())) {
+            log::Error("プレビューの窓を作れませんでした");
+            previewWindow_.reset();
+            preview_->SetPopped(false);
+        }
+    }
+    RedrawAll();
+}
+
+void EditorScreen::DrawPreviewWindow(ui::Context& c, float width, float height, PreviewWindow& window) {
+    c.P().Clear(theme::Panel);
+    w::DrawBackdrop(c, true);
+    const bool blocked = modal_ != Modal::None;  // (エディターが答えを待っている間は、見せるだけ)
+    c.SetInputEnabled(!blocked && !preview_->MenuOpen());
+    if (!blocked && !preview_->MenuOpen()) {
+        HandleShortcuts(c);
+        if (c.Focused() == 0 && c.KeyPressed(ui::Key::Escape)) ReturnPreview();
+    }
+    preview_->Draw(c, {0, 0, width, height});
+    c.SetInputEnabled(true);
+    ForwardDrag(c, window.Hwnd(), width, height);
     w::EndDragFrame(c);
 }
 
@@ -1119,7 +1163,8 @@ void EditorScreen::OnFrame(ui::Context& c, float width, float height) {
     // シーンビューに届き、新しい 球 でなくマウスの下にあるものが選ばれた)。
     const Workspace& view = Active();
     const bool overlay = modal_ != Modal::None || menuPopup_.open || view.inspectorState.addPopup.open || view.inspectorState.menu.open ||
-                         view.inspectorState.popup.open || view.treeState.menu.open || (view.assetPanel && view.assetPanel->MenuOpen());
+                         view.inspectorState.popup.open || view.treeState.menu.open || (view.assetPanel && view.assetPanel->MenuOpen()) ||
+                         (preview_->MenuOpen() && !preview_->Popped());
     c.SetInputEnabled(!overlay);
 
     if (!overlay) HandleShortcuts(c);
@@ -1141,6 +1186,26 @@ void EditorScreen::OnFrame(ui::Context& c, float width, float height) {
     DrawModal(c);
     ForwardDrag(c, Hwnd(), width, height);
     w::EndDragFrame(c);
+    preview_->Tick(c);
+    if (previewBench_ && !Active().assetPanel) {
+        Active().dock.GetLayout().Activate(core_panel::kAssets);  // (タブの後ろにある: 前へ)
+        c.RequestAnimation();
+    } else if (previewBench_) {
+        previewBench_->Tick(c, *assets_, *preview_,
+                            {[this](const std::string& guid) { Active().assetPanel->Select(guid); },
+                             [this](const fs::path& png, bool window) {
+                                 if (!window) {
+                                     ShootNext(png);
+                                 } else if (previewWindow_) {
+                                     previewWindow_->ShootNext(png);
+                                 }
+                             },
+                             [this](float x, float y) {
+                                 const LPARAM at = MAKELPARAM(std::lround(x * Scale()), std::lround(y * Scale()));
+                                 PostMessageW(Hwnd(), WM_LBUTTONDOWN, MK_LBUTTON, at);
+                                 PostMessageW(Hwnd(), WM_LBUTTONUP, 0, at);
+                             }});
+    }
 }
 
 void EditorScreen::BeginInstallPlugin(const PluginId& id) {
@@ -1297,6 +1362,11 @@ void EditorScreen::DrawHierarchy(ui::Context& c, Rect r) {
 void EditorScreen::DrawInspector(ui::Context& c, Rect r) {
     Workspace& ws = Active();
     const Inspectable& target = ws.inspected;
+    if (preview_->Place() == PreviewPlace::Inspector && !target.assetGuid.empty()) {
+        // 下: 選んだアセットのプレビュー (置き場所が「インスペクターの下」のとき)。
+        preview_->SetTarget(target.assetGuid);
+        preview_->DrawBelow(c, r);
+    }
     // 今のブロック (Undo で部品が戻ったり無くなったりしているかもしれない)。
     const std::vector<InspectBlock> blocks = target.blocks ? target.blocks() : std::vector<InspectBlock>{};
     std::vector<inspector::Block> shown;
@@ -1411,6 +1481,7 @@ void EditorScreen::DrawAssets(ui::Context& c, Rect r) {
         ws.assetPanel->SetPreviews(&app_.GetPlugins().Registry(), [this] { RedrawAll(); });
         ws.assetPanel->SetInspector([wp](Inspectable i) { wp->Inspect(std::move(i)); },
                                     [wp](std::unique_ptr<ICommand> cmd) { wp->history.Push(std::move(cmd), false); });
+        ws.assetPanel->SetPreview(preview_.get());
         ws.assetPanel->SetOpener([this](const std::string& guid) { return OpenAssetInSoftware(guid); });
     }
     ws.assetPanel->Draw(c, r);

@@ -1317,6 +1317,11 @@ private:
         const float scale = dpiX / 96.f;
         f.width = into ? into->width : static_cast<uint32_t>(std::max(1.f, std::round(r.w * scale)));
         f.height = into ? into->height : static_cast<uint32_t>(std::max(1.f, std::round(r.h * scale)));
+        if (host.game && !into && host.settings) {  // (ゲームビュー: 描く細かさ。c.P().Image が r に引き伸ばす)
+            const int percent = game_x_3d::RenderScaleOf(host.settings->graphics, host.playing ? host.options : nullptr);
+            f.width = game_x_3d::ScaledPixels(f.width, percent);
+            f.height = game_x_3d::ScaledPixels(f.height, percent);
+        }
         f.lines = lines_;
         f.debugLines = debugLines_;
         f.boxes = boxes_;

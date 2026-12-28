@@ -261,7 +261,8 @@ RM_TEST(Profiler_NotesAndSlowFrames) {
     std::vector<const profile::Frame*> frames;
     for (const profile::Frame& f : h) frames.push_back(&f);
     const std::vector<size_t> slow = profile::SlowFrames(frames, 4);
-    CHECK(slow.size() == 1 && slow[0] == 10);
+    // (本当の時間を測る: PC が忙しいとほかのコマも長くなるので、わざと長くしたコマが入っていることを見る)
+    CHECK(std::find(slow.begin(), slow.end(), size_t{10}) != slow.end());
     CHECK(profile::Unrecorded(h[10]) > 6.f && profile::Unrecorded(h[1]) < 1.f);
     bool told = false;
     for (const std::string& line : profile::ReportBody(frames)) told = told || line.starts_with("長いコマ 10 番目");

@@ -543,6 +543,29 @@ RM_TEST(MeshLod_PlayerOptionsAndQuality) {
     CHECK(GraphicsDefaultsOf(s).quality == GraphicsQuality::Low);
 }
 
+RM_TEST(RenderScale_PlayersChoiceOverTheGames) {
+    using namespace rm::game_production;
+    using namespace rm::game_x_3d;
+    static const PlayerOptionGroup kGroup{kGraphicsOptionGroup, &reflect::TypeOf<GraphicsOptions>, [](const GameSettings& g) -> const void* {
+        thread_local GraphicsOptions d;
+        d = GraphicsDefaultsOf(g.graphics);
+        return &d;
+    }};
+    GameSettings game;
+    CHECK(RenderScaleOf(game.graphics, nullptr) == 100);
+    game.graphics.renderScale = 75;
+    PlayerOptions p;
+    CHECK(RenderScaleOf(game.graphics, &p) == 75);  // (画質の組が無い)
+    p.Start({&kGroup}, &game);
+    CHECK(RenderScaleOf(game.graphics, &p) == 75);  // (まだ選んでいない)
+    CHECK(!game.graphics.playerChooses && p.SetField(kGraphicsOptionGroup, "renderScale", json::Value(50.0)));
+    CHECK(RenderScaleOf(game.graphics, &p) == 50);  // (「画質を選ばせる」がオフでも)
+    CHECK(p.SetField(kGraphicsOptionGroup, "renderScale", json::Value(5.0)) && RenderScaleOf(game.graphics, &p) == 50);
+    game.graphics.renderScale = 400;
+    CHECK(RenderScaleOf(game.graphics, nullptr) == 100);
+    CHECK(ScaledPixels(1920, 100) == 1920 && ScaledPixels(1920, 50) == 960 && ScaledPixels(1080, 67) == 724 && ScaledPixels(1, 50) >= 1 && ScaledPixels(0, 50) == 1);
+}
+
 RM_TEST(MeshLod_BigModelIsQuick) {
     // 取り込みの目安 (docs/LOD.md 4 章): 10 万三角形を 1 秒以内 (Release。Debug は遅いので見るだけ)。
     MeshData m = Grid(224);  // 100352 個

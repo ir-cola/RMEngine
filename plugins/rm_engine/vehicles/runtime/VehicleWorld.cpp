@@ -65,6 +65,9 @@ float ForwardSpeed(const JPH::BodyInterface& bi, JPH::BodyID body) {
 // エンジンでタイヤを回す種類 (車・バイク)。飛行機のタイヤは着陸の脚、自転車は人がこぐ (Pedal)。
 bool HasEngine(const Vehicle& v) { return v.kind == VehicleKind::Car || v.kind == VehicleKind::Motorcycle; }
 
+// 2 輪 (丸いタイヤ・自分で倒れないようにする) の種類。
+bool OnTwoWheels(VehicleKind kind) { return kind == VehicleKind::Motorcycle || kind == VehicleKind::Bicycle; }
+
 // タイヤの滑りにくさの曲線に `grip` を掛ける (形は Jolt の既定のまま)。
 void ScaleFriction(JPH::LinearCurve& curve, float grip) {
     for (JPH::LinearCurve::Point& p : curve.mPoints) p.mY *= grip;
@@ -230,7 +233,7 @@ struct VehicleWorld::Impl {
             vs.mWheels.push_back(s.GetPtr());
             centers.push_back(w.position);
         }
-        const bool bike = v.kind == VehicleKind::Motorcycle || v.kind == VehicleKind::Bicycle;
+        const bool bike = OnTwoWheels(v.kind);
         JPH::Ref<JPH::WheeledVehicleControllerSettings> cs;
         if (bike) {
             // バイクと自転車: 曲がるときに内へ倒す (倒す角度は速さとハンドルから。止まっていても立てておくばね。自転車は
@@ -285,8 +288,6 @@ struct VehicleWorld::Impl {
             if (!lock.Succeeded()) return false;
             r.c = new JPH::VehicleConstraint(lock.GetBody(), vs);
         }
-        // (タイヤの円柱で調べる。バイクは丸いタイヤ: 角の丸みを幅の半分いっぱいに = 倒れても当たり方が変わらない)
-        r.c->SetVehicleCollisionTester(new JPH::VehicleCollisionTesterCastCylinder(JoltAccess::MovingLayer(), bike ? 1.0f : 0.05f));
         JoltAccess::Attach(pw, entity, JPH::Ref<JPH::Constraint>(r.c.GetPtr()), r.c.GetPtr());
         r.made = v;
         const char* kind = v.kind == VehicleKind::Motorcycle ? "バイク" : v.kind == VehicleKind::Bicycle ? "自転車" : v.kind == VehicleKind::Airplane ? "飛行機" : "車";
@@ -326,6 +327,12 @@ struct VehicleWorld::Impl {
             }
             WrapShape(system, r, v.centerOfMassDrop);
             if (changed && !Make(pw, r, v, id, e.data.name)) return;
+            // タイヤが地面を調べる円柱 (バイクは丸いタイヤ: 角の丸みを幅の半分いっぱいに = 倒れても当たり方が変わらない)。車体の
+            // レイヤーと当たる物にだけ乗る: Play 中に「レイヤー」が変わったら作り直す。
+            const JPH::ObjectLayer layer = JoltAccess::MovingLayer(pw, scene, id);
+            if (const auto* t = r.c->GetVehicleCollisionTester(); !t || t->GetObjectLayer() != layer) {
+                r.c->SetVehicleCollisionTester(new JPH::VehicleCollisionTesterCastCylinder(layer, OnTwoWheels(v.kind) ? 1.0f : 0.05f));
+            }
             v.running = true;
             auto& ctl = static_cast<JPH::WheeledVehicleController&>(*r.c->GetController());
             if (v.kind == VehicleKind::Airplane) {

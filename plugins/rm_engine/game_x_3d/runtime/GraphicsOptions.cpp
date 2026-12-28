@@ -20,6 +20,7 @@ GraphicsOptions GraphicsDefaultsOf(const game_production::GraphicsSettings& sett
     GraphicsOptions o;
     // (細かさは掛け算なので、比で近い方: 0.5 と 1 の境は √0.5、1 と 2 の境は √2)
     o.quality = d < 0.7071f ? GraphicsQuality::Low : d > 1.4142f ? GraphicsQuality::High : GraphicsQuality::Middle;
+    o.renderScale = RenderScaleOf(settings, nullptr);
     return o;
 }
 
@@ -35,6 +36,15 @@ GraphicsQuality GrassOf(const game_production::GraphicsSettings& settings, const
         if (const GraphicsOptions* g = options->Get<GraphicsOptions>()) return g->grass;
     }
     return GraphicsQuality::Middle;
+}
+
+int RenderScaleOf(const game_production::GraphicsSettings& settings, const game_production::PlayerOptions* options) {
+    const GraphicsOptions* g = options ? options->Get<GraphicsOptions>() : nullptr;
+    return std::clamp(g ? g->renderScale : settings.renderScale, 50, 100);
+}
+
+uint32_t ScaledPixels(uint32_t pixels, int percent) {
+    return std::max(1u, static_cast<uint32_t>(std::lround(static_cast<double>(pixels) * percent / 100.0)));
 }
 
 }  // namespace rm::game_x_3d

@@ -80,6 +80,21 @@ const std::string& ShaderText() {
 
 bool Compile(const std::string& text, const char* name, const char* entry, const char* target, Microsoft::WRL::ComPtr<ID3DBlob>& out,
              std::string* error) {
+    // 同じシェーダーは 1 回だけコンパイルする: レンダラーはシーンビュー・ゲームビュー・サムネイル・プレビューごとにあり、
+    // 前は作るたびに全部をコンパイルし直して、そのたびに画面が 4 秒ほど止まった (2026-12-28)。鍵は文字そのもの。
+    static std::mutex mutex;
+    static std::map<std::string, std::map<std::string, Microsoft::WRL::ComPtr<ID3DBlob>>> made;  // 文字 → 入口ごと
+    constexpr size_t kMost = 64;  // 文字の種類。(作りかけの自作のシェーダーを直し続けても、増え続けない)
+    const std::string key = std::format("{}|{}|{}", name, entry, target);
+    {
+        std::lock_guard lock(mutex);
+        if (const auto it = made.find(text); it != made.end()) {
+            if (const auto same = it->second.find(key); same != it->second.end()) {
+                out = same->second;
+                return true;
+            }
+        }
+    }
     Microsoft::WRL::ComPtr<ID3DBlob> messages;
     const HRESULT hr = D3DCompile(text.data(), text.size(), name, nullptr, nullptr, entry, target,
                                   D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &out, &messages);
@@ -90,6 +105,9 @@ bool Compile(const std::string& text, const char* name, const char* entry, const
         }
         return false;
     }
+    std::lock_guard lock(mutex);
+    if (made.size() >= kMost && !made.contains(text)) made.clear();
+    made[text][key] = out;
     return true;
 }
 bool Compile(const char* entry, const char* target, Microsoft::WRL::ComPtr<ID3DBlob>& out, std::string* error) {
@@ -2481,7 +2499,6 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
             it.firstMaterial = AddTerrain(*it.terrain);
             continue;
         }
-        it.firstMaterial = static_cast<uint32_t>(things_.size());
         it.firstLook = static_cast<uint32_t>(partLooks_.size());
         for (const MeshPart& part : it.mesh->parts) {
             partLooks_.push_back(AddMaterial(part.material >= 0 && static_cast<size_t>(part.material) < it.materials.size()
@@ -2497,12 +2514,13 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
     auto isSeeThrough = [&](const Item& it, const MeshPart& part) {
         return !it.terrain && (it.color.a < 1.f || materialOf(it, part).alpha == AlphaMode::Blend);  // (塗り分けはいつも不透明)
     };
+    // 部品 k の材質の数値の場所。自作のシェーダーの欄の分だけ長さが違うので、部品の番号からは数えられない (partLooks_ が覚える)。
+    auto lookOf = [&](const Item& it, uint32_t k) { return it.terrain ? it.firstMaterial : partLooks_[it.firstLook + k]; };
     // 部品 k を、その物の LOD の段で (段の部品は段 0 の部品と同じ並び・同じ材質。減らして無くなった部品は描かない)。
     auto partDraw = [&](const Item& it, uint32_t k) {
         const MeshPart& part = it.mesh->PartsOf(it.lod)[k];
         if (part.indexCount == 0) return;
-        const uint32_t look = it.terrain ? it.firstMaterial : partLooks_[it.firstLook + k];
-        Emit(it.mesh, part.firstIndex, part.indexCount, AddDraw(it.thing, look, it.bones, it.deform),
+        Emit(it.mesh, part.firstIndex, part.indexCount, AddDraw(it.thing, lookOf(it, k), it.bones, it.deform),
              it.terrain ? nullptr : &materialOf(it, it.mesh->parts[k]), it.terrain);
     };
 
@@ -2836,7 +2854,7 @@ ID3D11Texture2D* Renderer::Render(ID3D11DeviceContext* ctx, const RenderFrame& f
             for (uint32_t k = 0; k < it.mesh->parts.size(); ++k) {
                 const MeshPart& part = it.mesh->parts[k];
                 if (isSeeThrough(it, part)) continue;
-                const uint32_t look = it.terrain ? white : it.firstMaterial + k * kMaterialFloat4s;  // (塗り分け: マスクは無い)
+                const uint32_t look = it.terrain ? white : lookOf(it, k);  // (塗り分け: マスクは無い)
                 const MeshPart& drawn = it.mesh->PartsOf(it.lod)[k];  // (LOD の段)
                 if (drawn.indexCount == 0) continue;
                 Emit(it.mesh, drawn.firstIndex, drawn.indexCount, AddDraw(it.thing, AddBefore(before->world, beforeBones, nowBones, look), it.bones, it.deform),

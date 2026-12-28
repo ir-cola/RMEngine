@@ -17,6 +17,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <vector>
 
 namespace rm::space3d {
 
@@ -27,6 +28,17 @@ std::shared_ptr<void> PrepareModelThumbnail(const std::filesystem::path& file, c
                                             std::string* error);
 // UI スレッド: Prepare が作ったものを、size x size ピクセルに描く (乗算済みの BGRA)。
 bool DrawModelThumbnail(platform::Gfx& gfx, const void* prepared, uint32_t size, platform::Image& out, std::string* error);
+// UI スレッド: Prepare が作ったものを `renderer` の GPU に上げる (サムネイルとプレビュー (ModelView.h) が同じ物を使う)。
+struct UploadedModel {
+    std::shared_ptr<const GpuMesh> mesh;
+    std::vector<DrawMaterial> materials;
+};
+std::optional<UploadedModel> UploadModel(Renderer& renderer, const void* prepared, std::string* error);
+// Prepare が作ったものの中身の数。
+struct ModelFacts {
+    size_t triangles = 0, materials = 0, bones = 0, clips = 0;
+};
+ModelFacts FactsOfModel(const void* prepared);
 // 両方を一度に (UI スレッドで)。
 bool MakeModelThumbnail(platform::Gfx& gfx, const std::filesystem::path& file, const std::filesystem::path& root, uint32_t size,
                         platform::Image& out, std::string* error);

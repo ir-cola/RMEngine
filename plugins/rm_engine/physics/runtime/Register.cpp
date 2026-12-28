@@ -2,8 +2,10 @@
 
 #include "rm_engine/game_production/runtime/Components.h"
 #include "rm_engine/game_production/runtime/DebugDraw.h"
+#include "rm_engine/game_production/runtime/GameSettingParts.h"
 #include "rm_engine/game_production/runtime/SceneFile.h"
 #include "rm_engine/game_production/runtime/Systems.h"
+#include "rm_engine/physics/runtime/CollisionLayers.h"
 #include "rm_engine/physics/runtime/Components.h"
 #include "rm_engine/physics/runtime/Joint.h"
 #include "rm_engine/physics/runtime/PhysicsWorld.h"
@@ -49,6 +51,9 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     // シーンの 重力 (シーンごとに自分の)。
     static const game_production::SceneSettingInfo kSettings{.type = &reflect::TypeOf<PhysicsSettings>};
     registry.Contribute(game_production::kSceneSettingPoint, kSettings);
+    // ゲームの設定の「当たる組み合わせ」(レイヤーごとに当たる相手: CollisionLayers.h)。
+    static const game_production::GameSettingInfo kLayers{&reflect::TypeOf<CollisionLayers>};
+    registry.Contribute(game_production::kGameSettingPoint, kLayers);
     // ワールドはゲーム設定の 物理の刻み で進む (スクリプトの Tick のあと; フックはその後)。
     static const game_production::SystemInfo kSystem{"物理", game_production::SystemPhase::Fixed, 0, &RunPhysics};
     registry.Contribute(game_production::kSystemPoint, kSystem);
@@ -62,6 +67,7 @@ void RegisterRuntime(RuntimeRegistry& registry) {
     registry.Contribute(game_production::kScriptApiPoint, ScriptPhysicsPart7());
     registry.Contribute(game_production::kScriptApiPoint, ScriptPhysicsPart8());
     registry.Contribute(game_production::kScriptApiPoint, ScriptPhysicsPart9());
+    registry.Contribute(game_production::kScriptApiPoint, ScriptPhysicsPart10());
     // 当たりの形の線 (デバッグコンソールで出し入れする。式は ShapeLines.h の 1 本)。
     static const game_production::PlayLinesInfo kPlayLines{"physics", "物理", &GameShapeLines};
     registry.Contribute(game_production::kPlayLinesPoint, kPlayLines);

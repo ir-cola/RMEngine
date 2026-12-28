@@ -8,6 +8,7 @@
 #include "rm_engine/game_production/runtime/Scripts.h"
 #include "rm_engine/game_production/editor/SceneView.h"
 #include "rm_engine/game_ui/editor/TextTablePanel.h"
+#include "rm_engine/game_ui/editor/VideoView.h"
 #include "rm_engine/game_ui/editor/UiView.h"
 #include "rm_engine/game_ui/runtime/UiScreenDraw.h"
 #include "rm_engine/game_ui/runtime/UiComponents.h"
@@ -256,6 +257,7 @@ void RegisterEditor(editor::PluginRegistry& registry) {
     static const game_production::ViewPanelInfo kTextTable{"text_table", TrKey(L"文字の表"), &CreateTextTablePanel};
     registry.Contribute(game_production::kViewPanelPoint, kTextTable);
     RegisterTextTableFileType(registry);
+    RegisterVideoView(registry);  // アセットのプレビュー: 動画
     // 階層の 追加 ▸ UI (キャンバスは選択の後ろに、それ以外は選択中のものの下 = そのキャンバスの中に)。
     static const game_production::CreateItemInfo kItems[] = {
         {.label = TrKey(L"キャンバス"), .folder = L"UI", .make = &MakeCanvas},

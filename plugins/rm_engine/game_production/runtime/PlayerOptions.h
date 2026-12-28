@@ -72,6 +72,7 @@ public:
     // 値が変わるたびに 1 増える (Start・Read・SetField・Reset)。効かせる側は前に見た数と比べる。
     uint64_t Version() const { return version_; }
     bool Empty() const { return groups_.empty(); }
+    const GameSettings* Settings() const { return settings_; }  // Start に渡された物
 
 private:
     struct Group {

@@ -27,7 +27,9 @@
 #include "editor/app/ScreenWindow.h"
 #include "editor/assets/AssetLibrary.h"
 #include "editor/assets/AssetPanel.h"
+#include "editor/assets/PreviewView.h"
 #include "editor/dock/DockSpace.h"
+#include "editor/shell/PreviewBench.h"
 #include "editor/dock/NamedLayouts.h"
 #include "editor/inspector/Inspector.h"
 #include "editor/lang/Lang.h"
@@ -45,6 +47,7 @@
 namespace rm::editor {
 
 class FloatWindow;
+class PreviewWindow;
 
 class EditorScreen final : public ScreenWindow {
 public:
@@ -67,6 +70,9 @@ public:
     // インスペクターで変えた取り込みの設定は、編集が終わってから .meta に書く
     // (AssetLibrary::FlushImports) - どのウィンドウもフレームの終わりに呼ぶ。
     void FlushAssetEdits(const ui::Context& c);
+    // プレビューの窓 (PreviewWindow) の中身と、閉じて元の場所に戻すこと。
+    void DrawPreviewWindow(ui::Context& c, float width, float height, PreviewWindow& window);
+    void ReturnPreview() { preview_->SetPopped(false); }
     void CloseFloatingWindow(uint32_t floatingId);
     void FloatingMoving(uint32_t floatingId, HWND hwnd);
     void FloatingMoveEnded(uint32_t floatingId);
@@ -223,6 +229,7 @@ private:
     bool BeginNamedEdit(bool shared);
     void DrawSaveLayoutAs(ui::Context& c);
     void DrawLayouts(ui::Context& c);
+    void SyncPreviewWindow();  // プレビューの窓を、出す / しまうに合わせる (描画の外で)
     void RequestSyncFloating();
     void SyncFloating(bool activate);
     void CloseFloats();
@@ -280,6 +287,10 @@ private:
     HelpView help_;                           // ヘルプのパネルの中身 (どのソフトでも同じ 1 つ)
     ConsolePanel console_;                    // コンソールのパネルの中身 (どのソフトでも同じ 1 つ)
     std::unique_ptr<Thumbnails> thumbnails_;  // アセットの小さな絵 - どのソフトのパネルも共有する (そのスレッドはここで終わる)
+
+    std::unique_ptr<PreviewView> preview_;    // 選んだアセットのプレビュー (どのソフトでも同じ 1 つ)
+    std::unique_ptr<PreviewBench> previewBench_ = PreviewBench::FromEnvironment();  // 確かめる道具 (ふだんは null)
+    std::unique_ptr<PreviewWindow> previewWindow_;  // それを別の窓に出しているとき
 
     std::vector<std::unique_ptr<Workspace>> workspaces_;  // 空にはならない
     size_t active_ = 0;

@@ -145,6 +145,22 @@ typedef struct RmPhysicsApi9 {
     int (*gravityAt2D)(void* ctx, const float position[2], float out[2], uint64_t* field);
 } RmPhysicsApi9;
 
+/* 物理、版 10: 版 9 のすべて (先頭に同じ並びで) と、当たるレイヤーを選ぶ光線・球・重なり (docs/NEXT_DESIGN.md 20-1。2026-12-27)。
+ * layers: bit n = n 番のレイヤー (rm::LayerIndex。0: 既定)。全部: 0xFFFFFFFF。 */
+#define RM_PART_PHYSICS_VERSION10 10u
+typedef struct RmPhysicsApi10 {
+    RmPhysicsApi9 v9;
+    /* レイヤーの名前 ("": 既定) の印。一覧に無い名前: 0 (コンソールに 1 度知らせる)。 */
+    uint32_t (*layerMask)(void* ctx, const char* name);
+    /* その物のレイヤーが当たる相手の印 (ゲームの設定の「当たる組み合わせ」)。 */
+    uint32_t (*layersHitBy)(void* ctx, uint64_t entity);
+    int (*raycastLayers)(void* ctx, const float origin[3], const float direction[3], float maxDistance, uint64_t ignore, uint32_t layers, RmRayHit* hit,
+                         int32_t* material, char* name, uint32_t capacity, uint32_t* nameLength); /* raycastMaterial と同じ + layers */
+    int (*sphereCastLayers)(void* ctx, const float origin[3], const float direction[3], float radius, float maxDistance, uint64_t ignore, uint32_t layers,
+                            RmRayHit* hit);
+    int (*overlapSphereLayers)(void* ctx, const float center[3], float radius, uint64_t ignore, int triggers, uint32_t layers, uint64_t* out, int max);
+} RmPhysicsApi10;
+
 #ifdef __cplusplus
 }
 #endif

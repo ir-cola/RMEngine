@@ -1,0 +1,3223 @@
+{
+  "kind": "rm_engine.scene",
+  "format": 2,
+  "nextId": 73,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "name": "カメラ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::space2d::Transform2D",
+          "data": {
+            "position": [
+              0,
+              0
+            ],
+            "rotation": 0,
+            "scale": [
+              1,
+              1
+            ],
+            "order": 0
+          }
+        },
+        {
+          "type": "rm::game_x_2d::Camera2D",
+          "data": {
+            "size": 5
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "parent": 0,
+      "name": "Options",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiCanvas",
+          "data": {
+            "firstButton": 7,
+            "cancelButton": 57
+          }
+        },
+        {
+          "type": "OptionsScreen",
+          "data": {
+            "hint": 54,
+            "confirm": 59,
+            "confirmText": 61,
+            "confirmButton": 62,
+            "revertSeconds": 10,
+            "back": "Title",
+            "selfTest": false
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "parent": 2,
+      "name": "見出し",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Top",
+            "position": [
+              0,
+              50
+            ],
+            "size": [
+              1600,
+              110
+            ],
+            "pivot": [
+              0.5,
+              0
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "画面と音",
+            "size": 80,
+            "bold": true,
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "alignX": "Center",
+            "outline": 4,
+            "outlineColor": [
+              0.05,
+              0.08,
+              0.22,
+              1
+            ],
+            "shadow": [
+              5,
+              5
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "parent": 2,
+      "name": "表",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Center",
+            "position": [
+              0,
+              -30
+            ],
+            "size": [
+              1200,
+              660
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiStyle",
+          "data": {
+            "rounding": 16,
+            "background": {
+              "enabled": true,
+              "color": [
+                0.05,
+                0.07,
+                0.16,
+                0.85
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "parent": 4,
+      "name": "行: 表示のしかた",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "TopLeft",
+            "position": [
+              40,
+              28
+            ],
+            "size": [
+              1120,
+              72
+            ],
+            "pivot": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "type": "OptionsRow",
+          "data": {
+            "item": "Mode"
+          }
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "parent": 5,
+      "name": "名前",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Left",
+            "position": [
+              20,
+              0
+            ],
+            "size": [
+              440,
+              72
+            ],
+            "pivot": [
+              0,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "表示のしかた",
+            "size": 40,
+            "bold": false,
+            "color": [
+              0.92,
+              0.95,
+              1,
+              1
+            ],
+            "alignX": "Left"
+          }
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "parent": 5,
+      "name": "◀",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Left",
+            "position": [
+              480,
+              0
+            ],
+            "size": [
+              80,
+              64
+            ],
+            "pivot": [
+              0,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiStyle",
+          "data": {
+            "rounding": 10,
+            "background": {
+              "enabled": true,
+              "color": [
+                0.12,
+                0.14,
+                0.24,
+                1
+              ]
+            },
+            "border": {
+              "enabled": true,
+              "width": 2,
+              "color": [
+                1,
+                1,
+                1,
+                0.25
+              ]
+            }
+          }
+        },
+        {
+          "type": "rm::game_ui::UiButton",
+          "data": {}
+        },
+        {
+          "type": "OptionsButton",
+          "data": {
+            "command": "Previous"
+          }
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "parent": 7,
+      "name": "文字",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              0,
+              0
+            ],
+            "size": [
+              0,
+              0
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "◀",
+            "size": 36,
+            "bold": false,
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "alignX": "Center"
+          }
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "parent": 5,
+      "name": "▶",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Left",
+            "position": [
+              1020,
+              0
+            ],
+            "size": [
+              80,
+              64
+            ],
+            "pivot": [
+              0,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiStyle",
+          "data": {
+            "rounding": 10,
+            "background": {
+              "enabled": true,
+              "color": [
+                0.12,
+                0.14,
+                0.24,
+                1
+              ]
+            },
+            "border": {
+              "enabled": true,
+              "width": 2,
+              "color": [
+                1,
+                1,
+                1,
+                0.25
+              ]
+            }
+          }
+        },
+        {
+          "type": "rm::game_ui::UiButton",
+          "data": {}
+        },
+        {
+          "type": "OptionsButton",
+          "data": {
+            "command": "Next"
+          }
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "parent": 9,
+      "name": "文字",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              0,
+              0
+            ],
+            "size": [
+              0,
+              0
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "▶",
+            "size": 36,
+            "bold": false,
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "alignX": "Center"
+          }
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "parent": 5,
+      "name": "値",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Left",
+            "position": [
+              570,
+              0
+            ],
+            "size": [
+              440,
+              72
+            ],
+            "pivot": [
+              0,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "",
+            "size": 38,
+            "bold": false,
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "alignX": "Center"
+          }
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "parent": 4,
+      "name": "行: ウィンドウの大きさ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "TopLeft",
+            "position": [
+              40,
+              106
+            ],
+            "size": [
+              1120,
+              72
+            ],
+            "pivot": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "type": "OptionsRow",
+          "data": {
+            "item": "Size"
+          }
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "parent": 12,
+      "name": "名前",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Left",
+            "position": [
+              20,
+              0
+            ],
+            "size": [
+              440,
+              72
+            ],
+            "pivot": [
+              0,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "ウィンドウの大きさ",
+            "size": 40,
+            "bold": false,
+            "color": [
+              0.92,
+              0.95,
+              1,
+              1
+            ],
+            "alignX": "Left"
+          }
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "parent": 12,
+      "name": "◀",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Left",
+            "position": [
+              480,
+              0
+            ],
+            "size": [
+              80,
+              64
+            ],
+            "pivot": [
+              0,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiStyle",
+          "data": {
+            "rounding": 10,
+            "background": {
+              "enabled": true,
+              "color": [
+                0.12,
+                0.14,
+                0.24,
+                1
+              ]
+            },
+            "border": {
+              "enabled": true,
+              "width": 2,
+              "color": [
+                1,
+                1,
+                1,
+                0.25
+              ]
+            }
+          }
+        },
+        {
+          "type": "rm::game_ui::UiButton",
+          "data": {}
+        },
+        {
+          "type": "OptionsButton",
+          "data": {
+            "command": "Previous"
+          }
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "parent": 14,
+      "name": "文字",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              0,
+              0
+            ],
+            "size": [
+              0,
+              0
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "◀",
+            "size": 36,
+            "bold": false,
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "alignX": "Center"
+          }
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "parent": 12,
+      "name": "▶",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Left",
+            "position": [
+              1020,
+              0
+            ],
+            "size": [
+              80,
+              64
+            ],
+            "pivot": [
+              0,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiStyle",
+          "data": {
+            "rounding": 10,
+            "background": {
+              "enabled": true,
+              "color": [
+                0.12,
+                0.14,
+                0.24,
+                1
+              ]
+            },
+            "border": {
+              "enabled": true,
+              "width": 2,
+              "color": [
+                1,
+                1,
+                1,
+                0.25
+              ]
+            }
+          }
+        },
+        {
+          "type": "rm::game_ui::UiButton",
+          "data": {}
+        },
+        {
+          "type": "OptionsButton",
+          "data": {
+            "command": "Next"
+          }
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "parent": 16,
+      "name": "文字",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              0,
+              0
+            ],
+            "size": [
+              0,
+              0
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "▶",
+            "size": 36,
+            "bold": false,
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "alignX": "Center"
+          }
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "parent": 12,
+      "name": "値",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Left",
+            "position": [
+              570,
+              0
+            ],
+            "size": [
+              440,
+              72
+            ],
+            "pivot": [
+              0,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "",
+            "size": 38,
+            "bold": false,
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "alignX": "Center"
+          }
+        }
+      ]
+    },
+    {
+      "id": 66,
+      "parent": 4,
+      "name": "行: 描く細かさ",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "TopLeft",
+            "position": [
+              40,
+              184
+            ],
+            "size": [
+              1120,
+              72
+            ],
+            "pivot": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "type": "OptionsRow",
+          "data": {
+            "item": "RenderScale"
+          }
+        }
+      ]
+    },
+    {
+      "id": 67,
+      "parent": 66,
+      "name": "名前",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Left",
+            "position": [
+              20,
+              0
+            ],
+            "size": [
+              440,
+              72
+            ],
+            "pivot": [
+              0,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "描く細かさ (3D)",
+            "size": 40,
+            "bold": false,
+            "color": [
+              0.92,
+              0.95,
+              1,
+              1
+            ],
+            "alignX": "Left"
+          }
+        }
+      ]
+    },
+    {
+      "id": 68,
+      "parent": 66,
+      "name": "◀",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Left",
+            "position": [
+              480,
+              0
+            ],
+            "size": [
+              80,
+              64
+            ],
+            "pivot": [
+              0,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiStyle",
+          "data": {
+            "rounding": 10,
+            "background": {
+              "enabled": true,
+              "color": [
+                0.12,
+                0.14,
+                0.24,
+                1
+              ]
+            },
+            "border": {
+              "enabled": true,
+              "width": 2,
+              "color": [
+                1,
+                1,
+                1,
+                0.25
+              ]
+            }
+          }
+        },
+        {
+          "type": "rm::game_ui::UiButton",
+          "data": {}
+        },
+        {
+          "type": "OptionsButton",
+          "data": {
+            "command": "Previous"
+          }
+        }
+      ]
+    },
+    {
+      "id": 69,
+      "parent": 68,
+      "name": "文字",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              0,
+              0
+            ],
+            "size": [
+              0,
+              0
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "◀",
+            "size": 36,
+            "bold": false,
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "alignX": "Center"
+          }
+        }
+      ]
+    },
+    {
+      "id": 70,
+      "parent": 66,
+      "name": "▶",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Left",
+            "position": [
+              1020,
+              0
+            ],
+            "size": [
+              80,
+              64
+            ],
+            "pivot": [
+              0,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiStyle",
+          "data": {
+            "rounding": 10,
+            "background": {
+              "enabled": true,
+              "color": [
+                0.12,
+                0.14,
+                0.24,
+                1
+              ]
+            },
+            "border": {
+              "enabled": true,
+              "width": 2,
+              "color": [
+                1,
+                1,
+                1,
+                0.25
+              ]
+            }
+          }
+        },
+        {
+          "type": "rm::game_ui::UiButton",
+          "data": {}
+        },
+        {
+          "type": "OptionsButton",
+          "data": {
+            "command": "Next"
+          }
+        }
+      ]
+    },
+    {
+      "id": 71,
+      "parent": 70,
+      "name": "文字",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              0,
+              0
+            ],
+            "size": [
+              0,
+              0
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "▶",
+            "size": 36,
+            "bold": false,
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "alignX": "Center"
+          }
+        }
+      ]
+    },
+    {
+      "id": 72,
+      "parent": 66,
+      "name": "値",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Left",
+            "position": [
+              570,
+              0
+            ],
+            "size": [
+              440,
+              72
+            ],
+            "pivot": [
+              0,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "",
+            "size": 38,
+            "bold": false,
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "alignX": "Center"
+          }
+        }
+      ]
+    },
+    {
+      "id": 19,
+      "parent": 4,
+      "name": "行: 垂直同期",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "TopLeft",
+            "position": [
+              40,
+              262
+            ],
+            "size": [
+              1120,
+              72
+            ],
+            "pivot": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "type": "OptionsRow",
+          "data": {
+            "item": "VSync"
+          }
+        }
+      ]
+    },
+    {
+      "id": 20,
+      "parent": 19,
+      "name": "名前",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Left",
+            "position": [
+              20,
+              0
+            ],
+            "size": [
+              440,
+              72
+            ],
+            "pivot": [
+              0,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "垂直同期",
+            "size": 40,
+            "bold": false,
+            "color": [
+              0.92,
+              0.95,
+              1,
+              1
+            ],
+            "alignX": "Left"
+          }
+        }
+      ]
+    },
+    {
+      "id": 21,
+      "parent": 19,
+      "name": "◀",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Left",
+            "position": [
+              480,
+              0
+            ],
+            "size": [
+              80,
+              64
+            ],
+            "pivot": [
+              0,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiStyle",
+          "data": {
+            "rounding": 10,
+            "background": {
+              "enabled": true,
+              "color": [
+                0.12,
+                0.14,
+                0.24,
+                1
+              ]
+            },
+            "border": {
+              "enabled": true,
+              "width": 2,
+              "color": [
+                1,
+                1,
+                1,
+                0.25
+              ]
+            }
+          }
+        },
+        {
+          "type": "rm::game_ui::UiButton",
+          "data": {}
+        },
+        {
+          "type": "OptionsButton",
+          "data": {
+            "command": "Previous"
+          }
+        }
+      ]
+    },
+    {
+      "id": 22,
+      "parent": 21,
+      "name": "文字",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              0,
+              0
+            ],
+            "size": [
+              0,
+              0
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "◀",
+            "size": 36,
+            "bold": false,
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "alignX": "Center"
+          }
+        }
+      ]
+    },
+    {
+      "id": 23,
+      "parent": 19,
+      "name": "▶",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Left",
+            "position": [
+              1020,
+              0
+            ],
+            "size": [
+              80,
+              64
+            ],
+            "pivot": [
+              0,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiStyle",
+          "data": {
+            "rounding": 10,
+            "background": {
+              "enabled": true,
+              "color": [
+                0.12,
+                0.14,
+                0.24,
+                1
+              ]
+            },
+            "border": {
+              "enabled": true,
+              "width": 2,
+              "color": [
+                1,
+                1,
+                1,
+                0.25
+              ]
+            }
+          }
+        },
+        {
+          "type": "rm::game_ui::UiButton",
+          "data": {}
+        },
+        {
+          "type": "OptionsButton",
+          "data": {
+            "command": "Next"
+          }
+        }
+      ]
+    },
+    {
+      "id": 24,
+      "parent": 23,
+      "name": "文字",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              0,
+              0
+            ],
+            "size": [
+              0,
+              0
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "▶",
+            "size": 36,
+            "bold": false,
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "alignX": "Center"
+          }
+        }
+      ]
+    },
+    {
+      "id": 25,
+      "parent": 19,
+      "name": "値",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Left",
+            "position": [
+              570,
+              0
+            ],
+            "size": [
+              440,
+              72
+            ],
+            "pivot": [
+              0,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "",
+            "size": 38,
+            "bold": false,
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "alignX": "Center"
+          }
+        }
+      ]
+    },
+    {
+      "id": 26,
+      "parent": 4,
+      "name": "行: FPS の上限",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "TopLeft",
+            "position": [
+              40,
+              340
+            ],
+            "size": [
+              1120,
+              72
+            ],
+            "pivot": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "type": "OptionsRow",
+          "data": {
+            "item": "TargetFps"
+          }
+        }
+      ]
+    },
+    {
+      "id": 27,
+      "parent": 26,
+      "name": "名前",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Left",
+            "position": [
+              20,
+              0
+            ],
+            "size": [
+              440,
+              72
+            ],
+            "pivot": [
+              0,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "FPS の上限",
+            "size": 40,
+            "bold": false,
+            "color": [
+              0.92,
+              0.95,
+              1,
+              1
+            ],
+            "alignX": "Left"
+          }
+        }
+      ]
+    },
+    {
+      "id": 28,
+      "parent": 26,
+      "name": "◀",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Left",
+            "position": [
+              480,
+              0
+            ],
+            "size": [
+              80,
+              64
+            ],
+            "pivot": [
+              0,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiStyle",
+          "data": {
+            "rounding": 10,
+            "background": {
+              "enabled": true,
+              "color": [
+                0.12,
+                0.14,
+                0.24,
+                1
+              ]
+            },
+            "border": {
+              "enabled": true,
+              "width": 2,
+              "color": [
+                1,
+                1,
+                1,
+                0.25
+              ]
+            }
+          }
+        },
+        {
+          "type": "rm::game_ui::UiButton",
+          "data": {}
+        },
+        {
+          "type": "OptionsButton",
+          "data": {
+            "command": "Previous"
+          }
+        }
+      ]
+    },
+    {
+      "id": 29,
+      "parent": 28,
+      "name": "文字",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              0,
+              0
+            ],
+            "size": [
+              0,
+              0
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "◀",
+            "size": 36,
+            "bold": false,
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "alignX": "Center"
+          }
+        }
+      ]
+    },
+    {
+      "id": 30,
+      "parent": 26,
+      "name": "▶",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Left",
+            "position": [
+              1020,
+              0
+            ],
+            "size": [
+              80,
+              64
+            ],
+            "pivot": [
+              0,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiStyle",
+          "data": {
+            "rounding": 10,
+            "background": {
+              "enabled": true,
+              "color": [
+                0.12,
+                0.14,
+                0.24,
+                1
+              ]
+            },
+            "border": {
+              "enabled": true,
+              "width": 2,
+              "color": [
+                1,
+                1,
+                1,
+                0.25
+              ]
+            }
+          }
+        },
+        {
+          "type": "rm::game_ui::UiButton",
+          "data": {}
+        },
+        {
+          "type": "OptionsButton",
+          "data": {
+            "command": "Next"
+          }
+        }
+      ]
+    },
+    {
+      "id": 31,
+      "parent": 30,
+      "name": "文字",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              0,
+              0
+            ],
+            "size": [
+              0,
+              0
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "▶",
+            "size": 36,
+            "bold": false,
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "alignX": "Center"
+          }
+        }
+      ]
+    },
+    {
+      "id": 32,
+      "parent": 26,
+      "name": "値",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Left",
+            "position": [
+              570,
+              0
+            ],
+            "size": [
+              440,
+              72
+            ],
+            "pivot": [
+              0,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "",
+            "size": 38,
+            "bold": false,
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "alignX": "Center"
+          }
+        }
+      ]
+    },
+    {
+      "id": 33,
+      "parent": 4,
+      "name": "行: 音量 (全体)",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "TopLeft",
+            "position": [
+              40,
+              418
+            ],
+            "size": [
+              1120,
+              72
+            ],
+            "pivot": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "type": "OptionsRow",
+          "data": {
+            "item": "VolumeMaster"
+          }
+        }
+      ]
+    },
+    {
+      "id": 34,
+      "parent": 33,
+      "name": "名前",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Left",
+            "position": [
+              20,
+              0
+            ],
+            "size": [
+              440,
+              72
+            ],
+            "pivot": [
+              0,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "音量 (全体)",
+            "size": 40,
+            "bold": false,
+            "color": [
+              0.92,
+              0.95,
+              1,
+              1
+            ],
+            "alignX": "Left"
+          }
+        }
+      ]
+    },
+    {
+      "id": 35,
+      "parent": 33,
+      "name": "◀",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Left",
+            "position": [
+              480,
+              0
+            ],
+            "size": [
+              80,
+              64
+            ],
+            "pivot": [
+              0,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiStyle",
+          "data": {
+            "rounding": 10,
+            "background": {
+              "enabled": true,
+              "color": [
+                0.12,
+                0.14,
+                0.24,
+                1
+              ]
+            },
+            "border": {
+              "enabled": true,
+              "width": 2,
+              "color": [
+                1,
+                1,
+                1,
+                0.25
+              ]
+            }
+          }
+        },
+        {
+          "type": "rm::game_ui::UiButton",
+          "data": {}
+        },
+        {
+          "type": "OptionsButton",
+          "data": {
+            "command": "Previous"
+          }
+        }
+      ]
+    },
+    {
+      "id": 36,
+      "parent": 35,
+      "name": "文字",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              0,
+              0
+            ],
+            "size": [
+              0,
+              0
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "◀",
+            "size": 36,
+            "bold": false,
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "alignX": "Center"
+          }
+        }
+      ]
+    },
+    {
+      "id": 37,
+      "parent": 33,
+      "name": "▶",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Left",
+            "position": [
+              1020,
+              0
+            ],
+            "size": [
+              80,
+              64
+            ],
+            "pivot": [
+              0,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiStyle",
+          "data": {
+            "rounding": 10,
+            "background": {
+              "enabled": true,
+              "color": [
+                0.12,
+                0.14,
+                0.24,
+                1
+              ]
+            },
+            "border": {
+              "enabled": true,
+              "width": 2,
+              "color": [
+                1,
+                1,
+                1,
+                0.25
+              ]
+            }
+          }
+        },
+        {
+          "type": "rm::game_ui::UiButton",
+          "data": {}
+        },
+        {
+          "type": "OptionsButton",
+          "data": {
+            "command": "Next"
+          }
+        }
+      ]
+    },
+    {
+      "id": 38,
+      "parent": 37,
+      "name": "文字",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              0,
+              0
+            ],
+            "size": [
+              0,
+              0
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "▶",
+            "size": 36,
+            "bold": false,
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "alignX": "Center"
+          }
+        }
+      ]
+    },
+    {
+      "id": 39,
+      "parent": 33,
+      "name": "値",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Left",
+            "position": [
+              570,
+              0
+            ],
+            "size": [
+              440,
+              72
+            ],
+            "pivot": [
+              0,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "",
+            "size": 38,
+            "bold": false,
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "alignX": "Center"
+          }
+        }
+      ]
+    },
+    {
+      "id": 40,
+      "parent": 4,
+      "name": "行: 音量 (BGM)",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "TopLeft",
+            "position": [
+              40,
+              496
+            ],
+            "size": [
+              1120,
+              72
+            ],
+            "pivot": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "type": "OptionsRow",
+          "data": {
+            "item": "VolumeMusic"
+          }
+        }
+      ]
+    },
+    {
+      "id": 41,
+      "parent": 40,
+      "name": "名前",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Left",
+            "position": [
+              20,
+              0
+            ],
+            "size": [
+              440,
+              72
+            ],
+            "pivot": [
+              0,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "音量 (BGM)",
+            "size": 40,
+            "bold": false,
+            "color": [
+              0.92,
+              0.95,
+              1,
+              1
+            ],
+            "alignX": "Left"
+          }
+        }
+      ]
+    },
+    {
+      "id": 42,
+      "parent": 40,
+      "name": "◀",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Left",
+            "position": [
+              480,
+              0
+            ],
+            "size": [
+              80,
+              64
+            ],
+            "pivot": [
+              0,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiStyle",
+          "data": {
+            "rounding": 10,
+            "background": {
+              "enabled": true,
+              "color": [
+                0.12,
+                0.14,
+                0.24,
+                1
+              ]
+            },
+            "border": {
+              "enabled": true,
+              "width": 2,
+              "color": [
+                1,
+                1,
+                1,
+                0.25
+              ]
+            }
+          }
+        },
+        {
+          "type": "rm::game_ui::UiButton",
+          "data": {}
+        },
+        {
+          "type": "OptionsButton",
+          "data": {
+            "command": "Previous"
+          }
+        }
+      ]
+    },
+    {
+      "id": 43,
+      "parent": 42,
+      "name": "文字",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              0,
+              0
+            ],
+            "size": [
+              0,
+              0
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "◀",
+            "size": 36,
+            "bold": false,
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "alignX": "Center"
+          }
+        }
+      ]
+    },
+    {
+      "id": 44,
+      "parent": 40,
+      "name": "▶",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Left",
+            "position": [
+              1020,
+              0
+            ],
+            "size": [
+              80,
+              64
+            ],
+            "pivot": [
+              0,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiStyle",
+          "data": {
+            "rounding": 10,
+            "background": {
+              "enabled": true,
+              "color": [
+                0.12,
+                0.14,
+                0.24,
+                1
+              ]
+            },
+            "border": {
+              "enabled": true,
+              "width": 2,
+              "color": [
+                1,
+                1,
+                1,
+                0.25
+              ]
+            }
+          }
+        },
+        {
+          "type": "rm::game_ui::UiButton",
+          "data": {}
+        },
+        {
+          "type": "OptionsButton",
+          "data": {
+            "command": "Next"
+          }
+        }
+      ]
+    },
+    {
+      "id": 45,
+      "parent": 44,
+      "name": "文字",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              0,
+              0
+            ],
+            "size": [
+              0,
+              0
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "▶",
+            "size": 36,
+            "bold": false,
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "alignX": "Center"
+          }
+        }
+      ]
+    },
+    {
+      "id": 46,
+      "parent": 40,
+      "name": "値",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Left",
+            "position": [
+              570,
+              0
+            ],
+            "size": [
+              440,
+              72
+            ],
+            "pivot": [
+              0,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "",
+            "size": 38,
+            "bold": false,
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "alignX": "Center"
+          }
+        }
+      ]
+    },
+    {
+      "id": 47,
+      "parent": 4,
+      "name": "行: 音量 (効果音)",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "TopLeft",
+            "position": [
+              40,
+              574
+            ],
+            "size": [
+              1120,
+              72
+            ],
+            "pivot": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "type": "OptionsRow",
+          "data": {
+            "item": "VolumeEffects"
+          }
+        }
+      ]
+    },
+    {
+      "id": 48,
+      "parent": 47,
+      "name": "名前",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Left",
+            "position": [
+              20,
+              0
+            ],
+            "size": [
+              440,
+              72
+            ],
+            "pivot": [
+              0,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "音量 (効果音)",
+            "size": 40,
+            "bold": false,
+            "color": [
+              0.92,
+              0.95,
+              1,
+              1
+            ],
+            "alignX": "Left"
+          }
+        }
+      ]
+    },
+    {
+      "id": 49,
+      "parent": 47,
+      "name": "◀",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Left",
+            "position": [
+              480,
+              0
+            ],
+            "size": [
+              80,
+              64
+            ],
+            "pivot": [
+              0,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiStyle",
+          "data": {
+            "rounding": 10,
+            "background": {
+              "enabled": true,
+              "color": [
+                0.12,
+                0.14,
+                0.24,
+                1
+              ]
+            },
+            "border": {
+              "enabled": true,
+              "width": 2,
+              "color": [
+                1,
+                1,
+                1,
+                0.25
+              ]
+            }
+          }
+        },
+        {
+          "type": "rm::game_ui::UiButton",
+          "data": {}
+        },
+        {
+          "type": "OptionsButton",
+          "data": {
+            "command": "Previous"
+          }
+        }
+      ]
+    },
+    {
+      "id": 50,
+      "parent": 49,
+      "name": "文字",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              0,
+              0
+            ],
+            "size": [
+              0,
+              0
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "◀",
+            "size": 36,
+            "bold": false,
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "alignX": "Center"
+          }
+        }
+      ]
+    },
+    {
+      "id": 51,
+      "parent": 47,
+      "name": "▶",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Left",
+            "position": [
+              1020,
+              0
+            ],
+            "size": [
+              80,
+              64
+            ],
+            "pivot": [
+              0,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiStyle",
+          "data": {
+            "rounding": 10,
+            "background": {
+              "enabled": true,
+              "color": [
+                0.12,
+                0.14,
+                0.24,
+                1
+              ]
+            },
+            "border": {
+              "enabled": true,
+              "width": 2,
+              "color": [
+                1,
+                1,
+                1,
+                0.25
+              ]
+            }
+          }
+        },
+        {
+          "type": "rm::game_ui::UiButton",
+          "data": {}
+        },
+        {
+          "type": "OptionsButton",
+          "data": {
+            "command": "Next"
+          }
+        }
+      ]
+    },
+    {
+      "id": 52,
+      "parent": 51,
+      "name": "文字",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              0,
+              0
+            ],
+            "size": [
+              0,
+              0
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "▶",
+            "size": 36,
+            "bold": false,
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "alignX": "Center"
+          }
+        }
+      ]
+    },
+    {
+      "id": 53,
+      "parent": 47,
+      "name": "値",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Left",
+            "position": [
+              570,
+              0
+            ],
+            "size": [
+              440,
+              72
+            ],
+            "pivot": [
+              0,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "",
+            "size": 38,
+            "bold": false,
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "alignX": "Center"
+          }
+        }
+      ]
+    },
+    {
+      "id": 54,
+      "parent": 2,
+      "name": "案内",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Bottom",
+            "position": [
+              0,
+              -170
+            ],
+            "size": [
+              1700,
+              60
+            ],
+            "pivot": [
+              0.5,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "◀ ▶ で変えるとすぐ効きます。「戻る」で保存します",
+            "size": 32,
+            "bold": false,
+            "color": [
+              0.85,
+              0.9,
+              1,
+              1
+            ],
+            "alignX": "Center"
+          }
+        }
+      ]
+    },
+    {
+      "id": 55,
+      "parent": 2,
+      "name": "既定に戻す",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Bottom",
+            "position": [
+              -230,
+              -50
+            ],
+            "size": [
+              400,
+              96
+            ],
+            "pivot": [
+              0.5,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiImage",
+          "data": {
+            "color": [
+              0.3,
+              0.33,
+              0.42,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiButton",
+          "data": {}
+        },
+        {
+          "type": "OptionsButton",
+          "data": {
+            "command": "Defaults"
+          }
+        }
+      ]
+    },
+    {
+      "id": 56,
+      "parent": 55,
+      "name": "文字",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              0,
+              0
+            ],
+            "size": [
+              0,
+              0
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "既定に戻す",
+            "size": 44,
+            "bold": true,
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "alignX": "Center"
+          }
+        }
+      ]
+    },
+    {
+      "id": 57,
+      "parent": 2,
+      "name": "戻る",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Bottom",
+            "position": [
+              230,
+              -50
+            ],
+            "size": [
+              400,
+              96
+            ],
+            "pivot": [
+              0.5,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiImage",
+          "data": {
+            "color": [
+              0.2,
+              0.45,
+              0.9,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiButton",
+          "data": {}
+        },
+        {
+          "type": "OptionsButton",
+          "data": {
+            "command": "Back"
+          }
+        }
+      ]
+    },
+    {
+      "id": 58,
+      "parent": 57,
+      "name": "文字",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              0,
+              0
+            ],
+            "size": [
+              0,
+              0
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "戻る",
+            "size": 44,
+            "bold": true,
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "alignX": "Center"
+          }
+        }
+      ]
+    },
+    {
+      "id": 59,
+      "parent": 2,
+      "name": "確認の窓",
+      "active": false,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              0,
+              0
+            ],
+            "size": [
+              0,
+              0
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ],
+            "order": 10
+          }
+        },
+        {
+          "type": "rm::game_ui::UiImage",
+          "data": {
+            "color": [
+              0,
+              0,
+              0,
+              0.6
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 60,
+      "parent": 59,
+      "name": "窓",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Center",
+            "position": [
+              0,
+              0
+            ],
+            "size": [
+              1000,
+              420
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiStyle",
+          "data": {
+            "rounding": 16,
+            "background": {
+              "enabled": true,
+              "color": [
+                0.08,
+                0.1,
+                0.22,
+                1
+              ]
+            },
+            "border": {
+              "enabled": true,
+              "width": 2,
+              "color": [
+                1,
+                1,
+                1,
+                0.35
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 61,
+      "parent": 60,
+      "name": "文字",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Top",
+            "position": [
+              0,
+              50
+            ],
+            "size": [
+              920,
+              160
+            ],
+            "pivot": [
+              0.5,
+              0
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "",
+            "size": 44,
+            "bold": false,
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "alignX": "Center"
+          }
+        }
+      ]
+    },
+    {
+      "id": 62,
+      "parent": 60,
+      "name": "このままにする",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Bottom",
+            "position": [
+              -230,
+              -50
+            ],
+            "size": [
+              420,
+              96
+            ],
+            "pivot": [
+              0.5,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiImage",
+          "data": {
+            "color": [
+              0.2,
+              0.45,
+              0.9,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiButton",
+          "data": {}
+        },
+        {
+          "type": "OptionsButton",
+          "data": {
+            "command": "Keep"
+          }
+        }
+      ]
+    },
+    {
+      "id": 63,
+      "parent": 62,
+      "name": "文字",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              0,
+              0
+            ],
+            "size": [
+              0,
+              0
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "このままにする",
+            "size": 40,
+            "bold": true,
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "alignX": "Center"
+          }
+        }
+      ]
+    },
+    {
+      "id": 64,
+      "parent": 60,
+      "name": "元に戻す",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Bottom",
+            "position": [
+              230,
+              -50
+            ],
+            "size": [
+              420,
+              96
+            ],
+            "pivot": [
+              0.5,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiImage",
+          "data": {
+            "color": [
+              0.3,
+              0.33,
+              0.42,
+              1
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiButton",
+          "data": {}
+        },
+        {
+          "type": "OptionsButton",
+          "data": {
+            "command": "Revert"
+          }
+        }
+      ]
+    },
+    {
+      "id": 65,
+      "parent": 64,
+      "name": "文字",
+      "active": true,
+      "components": [
+        {
+          "type": "rm::game_ui::UiRect",
+          "data": {
+            "anchor": "Stretch",
+            "position": [
+              0,
+              0
+            ],
+            "size": [
+              0,
+              0
+            ],
+            "pivot": [
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "type": "rm::game_ui::UiText",
+          "data": {
+            "text": "元に戻す",
+            "size": 40,
+            "bold": true,
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "alignX": "Center"
+          }
+        }
+      ]
+    }
+  ]
+}

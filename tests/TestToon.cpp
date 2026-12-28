@@ -172,7 +172,7 @@ RM_TEST(Toon_PackAndOff) {
     t.outlineWidth = 0;  // (太さ 0: 線は無い)
     CHECK(!t.HasOutline() && PackToon(t)[5][1] == 0.f);
     // 材質の数は面の数のすぐ後ろ。地形の層は面の数だけ。
-    CHECK(kMaterialFloat4s == kSurfaceFloat4s + kToonFloat4s && kTerrainFloat4s == 3 + kTerrainLayers * kSurfaceFloat4s);
+    static_assert(kMaterialFloat4s == kSurfaceFloat4s + kToonFloat4s && kTerrainFloat4s == 3 + kTerrainLayers * kSurfaceFloat4s);
 }
 
 RM_TEST(Toon_OutlineNormals) {

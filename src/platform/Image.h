@@ -1,6 +1,7 @@
 #pragma once
 // 画像 (PNG / JPEG / BMP / GIF / TIFF ... Windows が開けるもの全部) を、WIC (Windows Imaging
-// Component - どの Windows にも入っている。自前のライブラリは無い) でピクセルにする。
+// Component - どの Windows にも入っている。自前のライブラリは無い) でピクセルにする。WIC が読めない TGA と
+// PSD (Photoshop) は自前で読む (ImageFormats.h。使う側は同じ関数のまま)。
 //
 //   std::string error;
 //   auto img = platform::DecodeImage(gfx.Wic(), bytes, platform::PixelOrder::Rgba, {4096, 4096}, &error);

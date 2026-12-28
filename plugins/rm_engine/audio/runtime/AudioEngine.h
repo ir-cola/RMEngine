@@ -104,6 +104,7 @@ struct PlayParams {
     bool hrtf = false;
     double fadeIn = 0;   // 秒
     bool paused = false;  // 一時停止にして作る (ゲームが一時停止中の AudioSource)
+    double startAt = 0;   // 鳴り始める所 (秒。音の長さより後ろ: 始めから)
 };
 
 class AudioEngine {
@@ -124,6 +125,8 @@ public:
     void SetVolume(VoiceId id, float volume);
     void SetPitch(VoiceId id, float pitch);
     void SetPosition(VoiceId id, Vec3 position);
+    // 今鳴っている所 (秒。くり返しは輪の中に戻した値)。読み込み中・無い声: 負。
+    double PositionOf(VoiceId id) const;
     bool IsPlaying(VoiceId id) const;  // まだある (読み込み中、鳴っている、一時停止中、フェードアウト中)
 
     // --- 空間 (段階 ②。docs/AUDIO_MIXER.md 8 章) ---

@@ -30,10 +30,19 @@ void Fail(const char* file, int line, const char* expr) {
 }  // namespace rmtest
 
 // RMTests.exe [名前の一部]: その文字を名前に含むテストだけを走らせる (tools/check_vs_debug.ps1 など)。
+// RMTests.exe --part 2/6: 全部を 6 つに分けた 2 番目だけ (6 つを同時に走らせると早く終わる。一時フォルダーはプロセスごと)。
 int main(int argc, char** argv) {
     using namespace rmtest;
     const char* only = argc > 1 ? argv[1] : nullptr;
-    size_t ran = 0;
+    int part = 1, parts = 1;
+    if (only && std::strcmp(only, "--part") == 0) {
+        if (argc < 3 || sscanf_s(argv[2], "%d/%d", &part, &parts) != 2 || part < 1 || part > parts) {
+            std::printf("usage: RMTests.exe --part 1/6\n");
+            return 2;
+        }
+        only = nullptr;
+    }
+    size_t ran = 0, index = 0;
     _putenv_s("RM_BENCH_MUTE", "1");  // (音の装置を開くテストがあっても、音は出さない)
 #ifdef _DEBUG
     // Debug の CRT の確認 (範囲外の添字など) は、窓を出さずに文を標準エラーに書く (2026-11-26: 画面の無い所で
@@ -45,6 +54,7 @@ int main(int argc, char** argv) {
 #endif
     for (const auto& c : Registry()) {
         if (only && !std::strstr(c.name, only)) continue;
+        if (index++ % static_cast<size_t>(parts) != static_cast<size_t>(part - 1)) continue;
         ++ran;
         g_current = c.name;
         const int before = g_failures;

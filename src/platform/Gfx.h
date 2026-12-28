@@ -16,6 +16,7 @@
 //
 // ファクトリー (Direct2D, DirectWrite, WIC) は GPU の上にないので残る: ジオメトリと文字の
 // フォーマットは生き続ける。
+#include "platform/Pixels.h"
 #include "platform/Win.h"
 
 #include <d2d1_1.h>
@@ -82,6 +83,9 @@ public:
     void SetDpi(float dpi);
     // syncInterval 1: 画面に合わせる (vsync)。0: すぐに。
     bool Present(UINT syncInterval = 1);
+
+    // 描いた絵 (Present の前。乗算済みの BGRA) を GPU から読む (確かめる道具用: 遅い)。
+    bool ReadBack(ID3D11Device* device, ID3D11DeviceContext* context, Image& out) const;
 
     ID2D1DeviceContext* Context() const { return dc_.Get(); }
     // 作られたときの Gfx::Generation (0: 作られていない)。

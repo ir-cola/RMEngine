@@ -64,6 +64,13 @@
 //   }
 // 2D の重力の場 (2D の物に付けた部品「重力の場」は 2D の物だけに効く)。版 9:
 //   rm::Physics::GravityHere2D g = rm::Physics::GravityAt2D(position);  // 2D の物のその場所の重力
+// 当たるレイヤーを選ぶ (物の「レイヤー」。物どうしが当たるかは、ゲームの設定の「当たる組み合わせ」)。版 10:
+//   const auto walls = rm::Physics::Mask("Ground", "Wall");       // この 2 つのレイヤーだけ (""  は既定のレイヤー)
+//   if (rm::Physics::Raycast(from, dir, 50.0f, walls, &hit)) { ... }
+//   rm::Physics::SphereCast(from, dir, 0.2f, 4.0f, self, rm::Physics::MaskExcept("Glass"), &hit);  // ガラス以外 (カメラ)
+//   for (rm::Entity e : rm::Physics::OverlapSphere(center, 3.0f, self, rm::Physics::Mask("Enemy"))) { ... }
+//   rm::Physics::MaskOf(self)                                      // 自分が当たる相手 (通り抜ける物は見ない)
+//   self.SetLayer("Ghost");                                        // Play 中に変えてよい (次の固定ステップから)
 //
 // 2D でも同じ呼び出しが z = 0 で使える (2D の物体は平面に留まる): AddImpulse(self, {0, 5, 0})。
 // プラグイン 物理 がない (または体のないエンティティ) と何も起きず、取得は 0 を返す。
@@ -89,7 +96,32 @@ inline const RmPhysicsApi6* Api6() { return Part<RmPhysicsApi6>(RM_PART_PHYSICS,
 inline const RmPhysicsApi7* Api7() { return Part<RmPhysicsApi7>(RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION7); }
 inline const RmPhysicsApi8* Api8() { return Part<RmPhysicsApi8>(RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION8); }
 inline const RmPhysicsApi9* Api9() { return Part<RmPhysicsApi9>(RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION9); }
+inline const RmPhysicsApi10* Api10() { return Part<RmPhysicsApi10>(RM_PART_PHYSICS, RM_PART_PHYSICS_VERSION10); }
 }  // namespace detail
+
+// 当たるレイヤーの印 (Mask / MaskExcept / MaskOf で作る)。
+struct LayerMask {
+    explicit constexpr LayerMask(uint32_t b) : bits(b) {}
+    uint32_t bits;
+};
+// その名前のレイヤーだけ ("": 既定)。一覧に無い名前は使わない (コンソールに 1 度知らせる)。
+template <class... Names>
+LayerMask Mask(const Names&... names) {
+    const RmPhysicsApi10* a = detail::Api10();
+    uint32_t bits = 0;
+    if (a) ((bits |= a->layerMask(rm::Api()->ctx, std::string(names).c_str())), ...);
+    return LayerMask(bits);
+}
+// その名前のレイヤー以外の全部。
+template <class... Names>
+LayerMask MaskExcept(const Names&... names) {
+    return LayerMask(~Mask(names...).bits);
+}
+// `e` のレイヤーが当たる相手 (ゲームの設定の「当たる組み合わせ」)。
+inline LayerMask MaskOf(Entity e) {
+    const RmPhysicsApi10* a = detail::Api10();
+    return LayerMask(a ? a->layersHitBy(rm::Api()->ctx, e.id) : ~0u);
+}
 
 struct RayHit {
     Entity entity;
@@ -106,25 +138,48 @@ inline void ReadHit(const RmRayHit& h, RayHit* hit) {
     hit->normal = {h.normal[0], h.normal[1], h.normal[2]};
     hit->distance = h.distance;
 }
-// 材質つきのレイ (版 8)。null: 版 8 の無いエンジン (呼ぶ側が前の版で)。
-inline const RmPhysicsApi8* RayWithMaterial(RayHit* hit) { return hit ? Api8() : nullptr; }
-inline bool RaycastMaterial(const RmPhysicsApi8* a, const float o[3], const float d[3], float maxDistance, uint64_t ignore, RayHit* hit) {
+// 材質の名前まで読むレイ。cast(RmRayHit*, int32_t* material, char* name, uint32_t capacity, uint32_t* nameLength)。
+template <class Cast>
+bool ReadRay(const Cast& cast, RayHit* hit) {
     RmRayHit h{};
     int32_t material = -1;
     char small[64];
     uint32_t length = 0;
-    if (!a->raycastMaterial(rm::Api()->ctx, o, d, maxDistance, ignore, &h, &material, small, sizeof(small), &length)) return false;
+    if (!cast(&h, &material, small, static_cast<uint32_t>(sizeof(small)), &length)) return false;
+    if (!hit) return true;
     ReadHit(h, hit);
     hit->material = material;
     if (length < sizeof(small)) {
         hit->materialName.assign(small, length);
     } else {  // (長い名前: もう一度)
         std::string big(static_cast<size_t>(length) + 1, '\0');
-        a->raycastMaterial(rm::Api()->ctx, o, d, maxDistance, ignore, &h, &material, big.data(), static_cast<uint32_t>(big.size()), &length);
+        cast(&h, &material, big.data(), static_cast<uint32_t>(big.size()), &length);
         big.resize(std::min<size_t>(length, big.size() - 1));
         hit->materialName = std::move(big);
     }
     return true;
+}
+// 材質つきのレイ (版 8)。null: 版 8 の無いエンジン (呼ぶ側が前の版で)。
+inline const RmPhysicsApi8* RayWithMaterial(RayHit* hit) { return hit ? Api8() : nullptr; }
+inline bool RaycastMaterial(const RmPhysicsApi8* a, const float o[3], const float d[3], float maxDistance, uint64_t ignore, RayHit* hit) {
+    return ReadRay(
+        [&](RmRayHit* h, int32_t* material, char* name, uint32_t capacity, uint32_t* length) {
+            return a->raycastMaterial(rm::Api()->ctx, o, d, maxDistance, ignore, h, material, name, capacity, length) != 0;
+        },
+        hit);
+}
+// 重なる物を全部読む。ask(uint64_t* out, int max) は見つけた数を返す。
+template <class Ask>
+std::vector<Entity> ReadOverlap(const Ask& ask) {
+    std::vector<uint64_t> found(64);
+    int n = ask(found.data(), 64);
+    if (n > 64) {  // (多い: 全部入る大きさでもう一度)
+        found.resize(static_cast<size_t>(n));
+        n = ask(found.data(), n);
+    }
+    std::vector<Entity> out;
+    for (int i = 0; i < n && i < static_cast<int>(found.size()); ++i) out.push_back(Entity(found[static_cast<size_t>(i)]));
+    return out;
 }
 }  // namespace detail
 
@@ -181,6 +236,28 @@ inline bool SphereCast(Vec3 origin, Vec3 direction, float radius, float maxDista
     RmRayHit h{};
     const RmPhysicsApi2* a = detail::Api2();
     if (!a || !a->sphereCast(rm::Api()->ctx, o, d, radius, maxDistance, ignore.id, &h)) return false;
+    if (hit) detail::ReadHit(h, hit);
+    return true;
+}
+// 当たるレイヤーを選ぶ形 (版 10): Raycast / RaycastIgnoring / SphereCast と同じで、`layers` のレイヤーの物にだけ当たる。
+inline bool RaycastIgnoring(Vec3 origin, Vec3 direction, float maxDistance, Entity ignore, LayerMask layers, RayHit* hit = nullptr) {
+    const float o[3] = {origin.x, origin.y, origin.z}, d[3] = {direction.x, direction.y, direction.z};
+    const RmPhysicsApi10* a = detail::Api10();
+    if (!a) return false;
+    return detail::ReadRay(
+        [&](RmRayHit* h, int32_t* material, char* name, uint32_t capacity, uint32_t* length) {
+            return a->raycastLayers(rm::Api()->ctx, o, d, maxDistance, ignore.id, layers.bits, h, material, name, capacity, length) != 0;
+        },
+        hit);
+}
+inline bool Raycast(Vec3 origin, Vec3 direction, float maxDistance, LayerMask layers, RayHit* hit = nullptr) {
+    return RaycastIgnoring(origin, direction, maxDistance, Entity{}, layers, hit);
+}
+inline bool SphereCast(Vec3 origin, Vec3 direction, float radius, float maxDistance, Entity ignore, LayerMask layers, RayHit* hit = nullptr) {
+    const float o[3] = {origin.x, origin.y, origin.z}, d[3] = {direction.x, direction.y, direction.z};
+    RmRayHit h{};
+    const RmPhysicsApi10* a = detail::Api10();
+    if (!a || !a->sphereCastLayers(rm::Api()->ctx, o, d, radius, maxDistance, ignore.id, layers.bits, &h)) return false;
     if (hit) detail::ReadHit(h, hit);
     return true;
 }
@@ -255,20 +332,20 @@ inline bool SetGravity(Vec3 gravity) {
 // 中心 `center`・半径 `radius` の球に重なる物 (エンティティの番号の順)。`ignore` は除く (自分など)。
 // `includeTriggers`: トリガーも入れる (既定は除く: Raycast と同じ)。
 inline std::vector<Entity> OverlapSphere(Vec3 center, float radius, Entity ignore = {}, bool includeTriggers = false) {
-    std::vector<Entity> out;
     const RmPhysicsApi5* a = detail::Api5();
-    if (!a) return out;
+    if (!a) return {};
     const float c[3] = {center.x, center.y, center.z};
-    uint64_t found[64];
-    int n = a->overlapSphere(rm::Api()->ctx, c, radius, ignore.id, includeTriggers ? 1 : 0, found, 64);
-    if (n > 64) {  // (多い: 全部入る大きさでもう一度)
-        std::vector<uint64_t> all(static_cast<size_t>(n));
-        n = a->overlapSphere(rm::Api()->ctx, c, radius, ignore.id, includeTriggers ? 1 : 0, all.data(), n);
-        for (int i = 0; i < n && i < static_cast<int>(all.size()); ++i) out.push_back(Entity(all[static_cast<size_t>(i)]));
-        return out;
-    }
-    for (int i = 0; i < n; ++i) out.push_back(Entity(found[i]));
-    return out;
+    return detail::ReadOverlap(
+        [&](uint64_t* out, int max) { return a->overlapSphere(rm::Api()->ctx, c, radius, ignore.id, includeTriggers ? 1 : 0, out, max); });
+}
+// 同じ (版 10)。`layers` のレイヤーの物だけ。
+inline std::vector<Entity> OverlapSphere(Vec3 center, float radius, Entity ignore, LayerMask layers, bool includeTriggers = false) {
+    const RmPhysicsApi10* a = detail::Api10();
+    if (!a) return {};
+    const float c[3] = {center.x, center.y, center.z};
+    return detail::ReadOverlap([&](uint64_t* out, int max) {
+        return a->overlapSphereLayers(rm::Api()->ctx, c, radius, ignore.id, includeTriggers ? 1 : 0, layers.bits, out, max);
+    });
 }
 // 位置を書く (Transform) と瞬間移動 (途中の壁を抜ける)。これは今の所からその形を投げて `position` へ動かし、途中に固い物
 // (トリガーと自分は除く) があれば、その手前で止まる。向きと速さは変えない。true: 途中で当たって止まった (hit に止めた物。

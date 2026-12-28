@@ -2,6 +2,7 @@
 
 #include "core/reflect/Data.h"
 #include "platform/Win.h"
+#include "platform/Window.h"
 
 #include <Xinput.h>
 
@@ -488,6 +489,16 @@ void AddMissedPresses(InputFrame& f, const KeyPresses& now, const KeyPresses& se
     }
 }
 
+void HideAltEnter(AltEnter& state, InputFrame& f, bool message) {
+    if (!f.keys[VK_RETURN]) {
+        state = {};
+        return;
+    }
+    if (message || (!state.down && f.keys[VK_MENU])) state.hidden = true;
+    state.down = true;
+    if (state.hidden) f.keys[VK_RETURN] = 0;
+}
+
 namespace {
 
 // 自分が作られたスレッドのキー押下メッセージを数える (スレッドごとに 1 つ: 最初の Read が作る)。
@@ -507,6 +518,8 @@ public:
     const KeyPresses& Presses() const { return presses_; }
     // 前に呼んでからのホイールのノッチ数。
     float TakeWheel() { return std::exchange(wheel_, 0.0f); }
+    // 前に呼んでから Alt+Enter が押されたか。
+    bool TakeAltEnter() { return std::exchange(altEnter_, false); }
 
 private:
     static LRESULT CALLBACK Proc(int code, WPARAM wp, LPARAM lp) {
@@ -521,6 +534,7 @@ private:
         case WM_KEYDOWN:
         case WM_SYSKEYDOWN:
             if (!(m.lParam & (LPARAM{1} << 30))) add(m.wParam);  // (押しっぱなしのリピートは数えない)
+            if (platform::IsAltEnter(m.message, m.wParam, m.lParam)) altEnter_ = true;
             break;
         case WM_LBUTTONDOWN:
         case WM_LBUTTONDBLCLK: add(VK_LBUTTON); break;
@@ -538,6 +552,7 @@ private:
     HHOOK hook_ = nullptr;
     KeyPresses presses_;
     float wheel_ = 0;
+    bool altEnter_ = false;
 };
 
 // このプロセスのウィンドウが前にある (他のアプリのキーはゲームのものではない)。
@@ -709,6 +724,7 @@ InputFrame InputReader::Read() {
     const KeyPresses& presses = PressHook::OfThisThread().Presses();
     const KeyPresses seen = std::exchange(seen_, presses);
     const float wheel = PressHook::OfThisThread().TakeWheel();
+    const bool altEnter = PressHook::OfThisThread().TakeAltEnter();
     const uint64_t now = GetTickCount64();
     for (DWORD x = 0; x < 4; ++x) {
         if (shakeUntil_[x] != 0 && now >= shakeUntil_[x]) {
@@ -727,6 +743,7 @@ InputFrame InputReader::Read() {
     // (メッセージのほうは、すでに論理ボタン)。
     if (GetSystemMetrics(SM_SWAPBUTTON)) std::swap(f.keys[VK_LBUTTON], f.keys[VK_RBUTTON]);
     AddMissedPresses(f, presses, seen);
+    HideAltEnter(altEnter_, f, altEnter);
     const std::array<PadState, kPlayers> pads = PadHub::Get().Read(false);
     for (size_t slot = 0; slot < pads.size(); ++slot) {
         if (!pads[slot].connected) continue;

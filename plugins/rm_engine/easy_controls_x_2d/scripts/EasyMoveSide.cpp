@@ -16,7 +16,7 @@ namespace rm::easy_controls {
 namespace {
 
 // 空中で触れている壁 (+1: 右、-1: 左、0: なし)。体の真ん中と、足元から 1/4 の高さから、横 (上 `up` の右と左) へ光線を
-// 飛ばす (自分の体は除く)。半径より少し先までに、立った面 (法線がほぼ横) があれば壁。
+// 飛ばす (自分の体と、自分が通り抜けるレイヤーの物は除く)。半径より少し先までに、立った面 (法線がほぼ横) があれば壁。
 int FindWall(rm::Entity self, rm::Vec2 up, rm::Vec2 right) {
     const rm::Vec2 size = rm::Character::Size(self);  // (x = 半径、y = 高さ)
     if (size.x <= 0) return 0;
@@ -26,7 +26,7 @@ int FindWall(rm::Entity self, rm::Vec2 up, rm::Vec2 right) {
         for (const float at : {0.5f, 0.25f}) {
             rm::Physics::RayHit hit;
             const rm::Vec2 from = feet + up * (size.y * at), dir = right * static_cast<float>(side);
-            if (rm::Physics::RaycastIgnoring({from.x, from.y, 0}, {dir.x, dir.y, 0}, reach, self, &hit) &&
+            if (rm::Physics::RaycastIgnoring({from.x, from.y, 0}, {dir.x, dir.y, 0}, reach, self, rm::Physics::MaskOf(self), &hit) &&
                 std::fabs(hit.normal.x * right.x + hit.normal.y * right.y) > 0.7f) {
                 return side;
             }

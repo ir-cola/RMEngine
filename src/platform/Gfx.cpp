@@ -230,6 +230,30 @@ void SwapTarget::SetDpi(float dpi) {
     if (dc_) dc_->SetDpi(dpi, dpi);
 }
 
+bool SwapTarget::ReadBack(ID3D11Device* device, ID3D11DeviceContext* context, Image& out) const {
+    ComPtr<ID3D11Texture2D> back, staging;
+    if (!swap_ || FAILED(swap_->GetBuffer(0, IID_PPV_ARGS(&back)))) return false;
+    D3D11_TEXTURE2D_DESC td{};
+    back->GetDesc(&td);
+    td.Usage = D3D11_USAGE_STAGING;
+    td.BindFlags = 0;
+    td.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    td.MiscFlags = 0;
+    if (FAILED(device->CreateTexture2D(&td, nullptr, &staging))) return false;
+    context->CopyResource(staging.Get(), back.Get());
+    D3D11_MAPPED_SUBRESOURCE map{};
+    if (FAILED(context->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &map))) return false;
+    out.width = td.Width;
+    out.height = td.Height;
+    out.pixels.resize(static_cast<size_t>(td.Width) * td.Height * 4);
+    for (UINT y = 0; y < td.Height; ++y) {
+        std::memcpy(&out.pixels[static_cast<size_t>(y) * td.Width * 4], static_cast<const uint8_t*>(map.pData) + static_cast<size_t>(y) * map.RowPitch,
+                    static_cast<size_t>(td.Width) * 4);
+    }
+    context->Unmap(staging.Get(), 0);
+    return true;
+}
+
 bool SwapTarget::Present(UINT syncInterval) {
     if (!swap_) return false;
     const HRESULT hr = swap_->Present(syncInterval, 0);

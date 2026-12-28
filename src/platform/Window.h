@@ -57,6 +57,9 @@ public:
     void SetTitle(std::wstring_view title);
     // タイトルバーはエディターの色のテーマに従う。
     void SetCaption(bool dark, uint32_t rgb);
+    // 動いている間に窓の形を変える。cover: 今いるモニターの全体を覆う枠なしの窓。でなければ枠のある窓に戻す (中が
+    // widthDip x heightDip、作業領域の真ん中。入らなければ縮める)。隠れている窓は隠れたまま。
+    void SetPlace(bool cover, int widthDip, int heightDip);
 
 private:
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
@@ -66,5 +69,13 @@ private:
     UINT dpi_ = 96;
     WindowDesc desc_;
 };
+
+// 枠のある窓の中 (クライアント領域) の一番大きい大きさ (DIP)。near のいるモニターの作業領域で (null: メインのモニター)。
+SIZE LargestWindowClient(HWND near_);
+
+// その知らせは Alt+Enter の押した瞬間か (押しっぱなしの繰り返しは数えない)。lParam の 29 ビット目: Alt を押している、30: 前から押していた。
+inline bool IsAltEnter(UINT msg, WPARAM wp, LPARAM lp) {
+    return msg == WM_SYSKEYDOWN && wp == VK_RETURN && (lp & (LPARAM{1} << 29)) != 0 && (lp & (LPARAM{1} << 30)) == 0;
+}
 
 }  // namespace rm::platform

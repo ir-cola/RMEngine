@@ -21,6 +21,7 @@
 #include "core/RuntimeRegistry.h"
 #include "core/reflect/Reflect.h"
 #include "rm_engine/game_production/runtime/DebugDraw.h"
+#include "rm_engine/game_production/runtime/DisplayOptions.h"
 #include "rm_engine/game_production/runtime/GameSettings.h"
 #include "rm_engine/game_production/runtime/Globals.h"
 #include "rm_engine/game_production/runtime/Input.h"
@@ -148,6 +149,8 @@ struct ScriptWorld {
     // 遊ぶ人の設定 (options.json。PlayerOptions.h): ホストが Play / ゲームの始めに StartOptions で組を用意して読む。
     // スクリプトは rm::Options、効かせるのは組を出したプラグイン (アクセシビリティ …)。
     PlayerOptions options;
+    // 選べるウィンドウの大きさ (rm::Options::Resolutions)。ホストが入れる (今いるモニターで決まる)。空: 無い。
+    std::function<std::vector<ScreenSize>()> screenSizes;
     // 誰がキーボードとマウスを持つか (0 = 1P: ゲーム設定の キーボードとマウスのプレイヤー - 1)。
     int keyboardPlayer = 0;
     // ゲーム設定の 決定ボタン と ボタンの表示 (ホストが入れる。Play 中に変えてもよい: 次のフレームから)。
@@ -308,6 +311,8 @@ struct ScriptWorld {
     // ときは false と *why (値は既定のまま)。SaveOptions が書く。
     bool StartOptions(const GameSettings& settings, std::string* why = nullptr);
     bool SaveOptions(std::string* why = nullptr) const;
+    // 今の値のうち 1 つの欄だけを options.json に書く (Alt+Enter)。ほかの、まだ残していない変更は書かない。
+    bool SaveOption(std::string_view group, std::string_view field, std::string* why = nullptr) const;
     // コルーチン: 1 つ始める (最初の待ちまで今すぐ動かす。id を返す。すぐ終わったら 0)、1 つ止める /
     // スクリプトのすべてを止める / 全部止める (スクリプトの DLL を手放す前)。ResumeCoroutines: Tick の後に、
     // 待ちが終わったコルーチンすべてを続きへ進める。

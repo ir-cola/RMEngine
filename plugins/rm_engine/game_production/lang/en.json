@@ -218,7 +218,8 @@
   "このシーンの設定はまだありません (物理・3D 空間 などのプラグインで増えます)": "This scene has no settings yet (plugins such as Physics and 3D Space add them)",
   "エンティティに付ける名前の一覧 (スクリプトの rm::FindWithTag で探す)。エンティティのインスペクターの「タグ」に書きます": "Names to give entities (scripts find them with rm::FindWithTag). Write one in an entity's Tag in the Inspector",
   "レイヤー": "Layer",
-  "エンティティの分け方の一覧。上から 1, 2, 3 … 番 (空のレイヤーは 0 番の既定)。スクリプトは rm::LayerIndex で番号を読みます": "The groups entities are sorted into, numbered 1, 2, 3 ... from the top (an empty layer is the default, number 0). Scripts read the number with rm::LayerIndex",
+  "エンティティの分け方の一覧。上から 1, 2, 3 … 番 (空のレイヤーは 0 番の既定)。スクリプトは rm::LayerIndex で番号を読みます。物理があると、下の「当たる組み合わせ」でレイヤーごとに当たる相手を選べます": "The groups entities are sorted into, numbered 1, 2, 3 ... from the top (an empty layer is the default, number 0). Scripts read the number with rm::LayerIndex. With physics, \"What collides with what\" below chooses what each layer collides with",
+  "(既定)": "(default)",
   "キーボードとマウスのプレイヤー": "Keyboard and mouse player",
   "何人かで遊ぶとき、キーボードとマウスを使う人 (1 = 1P)。ほかの人はゲームパッドだけ。プレイヤーを指定しない読み方 (rm::Input::Axis(\"MoveX\")) は今までどおり全部を読みます": "With several players, who uses the keyboard and the mouse (1 = player 1). The others use only game pads. Reading without a player (rm::Input::Axis(\"MoveX\")) still reads everything",
   "スクリプトで探すときの名前 (rm::FindWithTag(\"Enemy\"))。ゲームの設定の「タグ」に一覧を書いておけます。空: なし": "A name scripts find it by (rm::FindWithTag(\"Enemy\")). The game settings' Tags can list them. Empty: none",
@@ -640,6 +641,8 @@
   "全体の細かさ (LOD)": "Overall detail (LOD)",
   "3D のモデルを遠くで粗い段 (LOD) に切り替える距離に掛けます。2: 細かい段を 2 倍遠くまで・0.5: 粗い段を 2 倍近くから": "Multiplies the distance at which 3D models switch to coarser levels (LOD). 2: fine levels up to twice as far; 0.5: coarse levels from twice as close",
   "遊ぶ人に画質を選ばせる": "Let players choose the quality",
+  "描く細かさ (3D) (%)": "Render scale (3D) (%)",
+  "3D の絵を画面の縦横の何 % の大きさで描いて引き伸ばすか。下げると GPU が軽くなり、ぼやけます (50: 塗るピクセルは 4 分の 1)。ゲーム UI と 2D は画面の大きさのまま。遊ぶ人が選んでいなければこの値 (上の「遊ぶ人に画質を選ばせる」がオフでも、スクリプトの rm::Options::SetRenderScale で変えられます)": "Draws the 3D picture at this % of the screen's width and height, then stretches it. Lower is lighter for the GPU but blurrier (50: a quarter of the pixels). Game UI and 2D keep the screen's size. Used until the player chooses (scripts can change it with rm::Options::SetRenderScale even when \"Let players choose the quality\" above is off)",
   "オン: 遊ぶ人の設定 (セーブの所の options.json) の画質 (低 0.5・中 1・高 2) を全体の細かさに使います。遊ぶ人がまだ選んでいなければ上の値": "On: the player's quality setting (options.json in the save folder; low 0.5, medium 1, high 2) is used as the overall detail. Until the player chooses, the value above is used",
   "3D のモデルの自動の LOD の細かさと、遊ぶ人に画質を選ばせるか": "Detail of the automatic LOD of 3D models, and whether players choose the quality",
   "アクセシビリティ": "Accessibility",
@@ -736,5 +739,8 @@
   "新しいデータ": "New data",
   "このファイルはデータとして読めません (JSON が壊れているか、型がありません)": "This file cannot be read as data (the JSON is broken or it has no type)",
   "型「{}」がスクリプトにありません。スクリプトをビルドするか、その RM_STRUCT を戻してください (値はファイルに残っています)": "The type \"{}\" is not in the scripts. Build the scripts or bring that RM_STRUCT back (the values are still in the file)",
-  "スクリプトの型 {} の値です。rm::DataRef<{}> の欄にドラッグするか、rm::Data::All で読みます。Ctrl+Z で戻せます": "Values of the script type {}. Drag this into an rm::DataRef<{}> field, or read it with rm::Data::All. Ctrl+Z undoes changes"
+  "スクリプトの型 {} の値です。rm::DataRef<{}> の欄にドラッグするか、rm::Data::All で読みます。Ctrl+Z で戻せます": "Values of the script type {}. Drag this into an rm::DataRef<{}> field, or read it with rm::Data::All. Ctrl+Z undoes changes",
+  "(名前なし)": "(no name)",
+  "長いので、ここまで": "Too long: shown up to here",
+  "空です (エンティティがありません)": "Empty (no entities)"
 }

@@ -51,6 +51,7 @@ bool Preview3D::Draw(ui::Context& c, const ui::Rect& r, platform::Gfx& gfx, std:
     // マウス: 左ドラッグで回し、右 / 中ドラッグで動かし、ホイールで近づく。
     const ui::Context::ButtonResult b = c.ButtonBehavior(c.MakeId(id), r);
     const ui::Input& in = c.In();
+    if (content.doubleClicked && b.doubleClicked) *content.doubleClicked = true;
     if (b.held) {
         c.LockMouse();
         camera_.yaw += in.mouseDX * 0.4f;

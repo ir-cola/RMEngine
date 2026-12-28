@@ -23,8 +23,10 @@
 #include "rm_engine/game_production/editor/ComponentLook.h"
 #include "base/Profiler.h"
 #include "platform/Win.h"
+#include "platform/Window.h"
 #include "core/FrameStep.h"
 #include "rm_engine/game_production/editor/DebugPanel.h"
+#include "rm_engine/game_production/editor/GameSettingLook.h"
 #include "rm_engine/game_production/editor/SceneSettingLook.h"
 #include "rm_engine/game_production/editor/GameScripts.h"
 #include "rm_engine/game_production/editor/OwnScript.h"
@@ -46,6 +48,7 @@
 #include "rm_engine/game_production/runtime/PhotoCapture.h"
 #include "rm_engine/game_production/runtime/DataAssets.h"
 #include "rm_engine/game_production/editor/DataAssetEditor.h"
+#include "rm_engine/game_production/editor/EntityOutline.h"
 #include "rm_engine/game_production/runtime/PhotoMode.h"
 #include "rm_engine/game_production/runtime/Replay.h"
 #include "rm_engine/game_production/runtime/WorldSave.h"
@@ -234,11 +237,13 @@ public:
         // エディターでの見せ方 (階層の絵、ローカル / ワールド) は、そのプラグインのエディター部分が持つ。
         for (const auto& l : host.Registry().Contributions<ComponentLook>(kComponentLookPoint)) componentLooks_.push_back(l.item);
         for (const auto& l : host.Registry().Contributions<SceneSettingLook>(kSceneSettingLookPoint)) settingLooks_.push_back(l.item);
+        for (const auto& l : host.Registry().Contributions<GameSettingLook>(kGameSettingLookPoint)) gameSettingLooks_.push_back(l.item);
         // ... Play 中にそれを動かすシステムも同じ。
         runner_.SetSystems(RegisteredSystems(host.Registry()));
         runner_.SetRegistry(&host.Registry());
         runner_.SetGlobals(&scripts_.World().globals);  // (道の分岐の切り替え: スクリプトと同じグローバル変数を読む)
         runner_.SetSaveFolder(&scripts_.World().saveFolder);  // (ゴーストのファイル)
+        runner_.SetSettings(&settings_);  // (物理の当たる組み合わせ)
         // システムはプロジェクトのファイルからアセットを読む (メッシュコライダー: シーンビューと同じ読み方のモデル)。
         {
             AssetAccess assets{nullptr, [this](const AssetRef& ref) { return host_.AssetFile(ref); }};
@@ -1946,6 +1951,10 @@ private:
             // 遊ぶ人の設定 (options.json: アクセシビリティ …)。書き出したゲームと同じく。
             why.clear();
             if (!world.StartOptions(settings_, &why)) log::Warn("遊ぶ人の設定 (options.json) を読めません: {}", why);
+            world.screenSizes = [this] {
+                const SIZE room = platform::LargestWindowClient(nullptr);
+                return WindowSizes({static_cast<float>(room.cx), static_cast<float>(room.cy)}, settings_.display);
+            };
         }
         kept_.clear();       // (この値を残す: この Play のものだけ)
         keptLeft_.clear();
@@ -2851,6 +2860,19 @@ private:
         host_.SelectInTree({});
     }
 
+    // エンティティの「レイヤー」: ゲームの設定の「レイヤー」から選ぶ (打ち間違えると当たりも探すのも外れるため)。一覧が空なら、
+    // ふつうの文字の欄。
+    std::function<std::optional<std::vector<editor::inspector::Choice>>(const reflect::FieldPath&)> LayerChoices() const {
+        return [this](const reflect::FieldPath& path) -> std::optional<std::vector<editor::inspector::Choice>> {
+            if (settings_.layers.empty() || path.size() != 1 || reflect::TypeOf<Entity>().fields[path[0]].name != std::string_view("layer")) return std::nullopt;
+            std::vector<editor::inspector::Choice> out{{"", Tr(L"(既定)")}};
+            for (const std::string& name : settings_.layers) {
+                if (!name.empty()) out.push_back({name, Utf8ToWide(name)});
+            }
+            return out;
+        };
+    }
+
     const SceneSettingLook* SettingLookOf(const std::string& type) const {
         for (const SceneSettingLook* l : settingLooks_) {
             if (l->type().name == type) return l;
@@ -2859,6 +2881,13 @@ private:
     }
 
     // ゲームの設定: 専用のウィンドウ (エディターに固定しない)、形は デバッグ ウィンドウと同じ:
+    const GameSettingLook* GameSettingLookOf(const std::string& type) const {
+        for (const GameSettingLook* l : gameSettingLooks_) {
+            if (l->type().name == type) return l;
+        }
+        return nullptr;
+    }
+
     // ゲーム設定、シーン設定 (ゲームが始めるシーン、タグ、レイヤー)、セーブ設定 (グローバル変数、
     // セーブ)、入力設定、ビルド。編集は Undo の項目 (Play 中は: その場で、■ で戻る)。
     void InspectSettings() { OpenSettingsWindow(-1); }
@@ -2971,15 +3000,29 @@ private:
             y += 34;
         }
         // 「ゲーム設定」のタブ: その下にプラグインが足した欄 (GameSettingInfo: ドット絵の「ドットの画面」…) を型ごとの見出しで。
-        // ゲームの空間が違う物は出さない (保存はされる)。
+        // 自分で描く物 (GameSettingLook: 物理の「当たる組み合わせ」の表) は、それが選んだタブに。ゲームの空間が違う物は出さない (保存は
+        // される)。
         std::vector<editor::inspector::Block> blocks{std::move(b)};
         std::vector<std::string> partTypes{std::string()};  // (ブロックの番号 -> 欄の型。0 はゲームの設定そのもの)
-        if (tab == 0) {
+        if (tab <= static_cast<int>(GameSettingTab::Scene)) {
             const std::string space = CurrentSpace();
             for (Component& part : settings_.parts.All()) {
                 if (!part.Known()) continue;  // そのプラグインがない: ファイルにそのまま残す
                 if (const auto it = gameSettingSpaces_.find(part.type); it != gameSettingSpaces_.end() && !space.empty() && it->second != space) continue;
+                const GameSettingLook* look = GameSettingLookOf(part.type);
+                if (tab != static_cast<int>(look ? look->tab : GameSettingTab::Game)) continue;
                 blocks.push_back({part.value.Type(), part.value.Get(), &part.unknowns, Utf8ToWide(TrU8(part.value.Type()->label)), {}, {}});
+                if (look && look->height && look->draw) {
+                    editor::inspector::Block& own = blocks.back();
+                    GameSettingDrawHost dh{&settings_, part.value.Get(), [this, type = part.type](std::string label, const std::function<void(void*)>& change) {
+                                               EditSettingsPart(type, label, change);
+                                           }};
+                    own.type = nullptr;
+                    own.object = nullptr;
+                    own.unknowns = nullptr;
+                    own.customHeight = [look, dh](ui::Context& uc, float wdt) { return look->height(uc, dh, wdt); };
+                    own.customDraw = [look, dh](ui::Context& uc, const Rect& area) { look->draw(uc, area, dh); };
+                }
                 partTypes.push_back(part.type);
             }
         }
@@ -2988,6 +3031,23 @@ private:
         if (auto edit = editor::inspector::Draw(c, settingsInspectors_[static_cast<size_t>(tab)], {r.x, y, r.w, std::max(0.f, r.Bottom() - y)},
                                                 std::span(blocks), {}, {}, &refs)) {
             ApplySettingsEdit(*edit, edit->block < partTypes.size() ? partTypes[edit->block] : std::string());
+        }
+    }
+
+    // プラグインが自分で描く欄 (GameSettingLook) が値を変えた: 変わったフィールドを、手で直したときと同じ道で。
+    void EditSettingsPart(const std::string& type, const std::string& label, const std::function<void(void*)>& change) {
+        const Component* now = settings_.parts.Find(type);
+        if (!now || !now->Known()) return;
+        Component after = *now;
+        change(after.value.Get());
+        const auto& fields = now->value.Type()->fields;
+        for (size_t i = 0; i < fields.size(); ++i) {
+            editor::inspector::Edit edit;
+            edit.path = {i};
+            edit.before = reflect::SaveField(fields[i], now->value.Get(), &now->unknowns);
+            edit.after = reflect::SaveField(fields[i], after.value.Get(), &after.unknowns);
+            edit.label = label;
+            if (!(edit.before == edit.after)) ApplySettingsEdit(edit, type);
         }
     }
 
@@ -3450,6 +3510,7 @@ private:
             editor::InspectBlock entity{&reflect::TypeOf<Entity>(), ResolveEntity(id, play), {}, PrefabNote(id), {}};
             entity.direct = play;
             if (play) entity.fieldMenu = KeepMenu(id, "", 0);
+            entity.choices = LayerChoices();
             blocks.push_back(std::move(entity));
             for (const Component& c : e->components) {
                 const std::string type = c.type;
@@ -3630,6 +3691,7 @@ private:
             const int main = here.back();
             const std::vector<int> rest(here.begin(), here.end() - 1);
             editor::InspectBlock entity{&reflect::TypeOf<Entity>(), ResolveEntity(main, play), {}, {}, {}};
+            entity.choices = LayerChoices();
             for (const int id : rest) entity.also.push_back(ResolveEntity(id, play));
             entity.direct = play;
             blocks.push_back(std::move(entity));
@@ -4929,6 +4991,7 @@ private:
     std::jthread exportThread_;
     bool inspectingEntities_ = false;  // インスペクターは階層の選択を見せている (設定ではなく)
     bool inspectingScene_ = false;     // ... シーン自身の値 (階層の一番上の行が選ばれて描かれる)
+    std::vector<const GameSettingLook*> gameSettingLooks_;           // ゲームの設定の欄を自分で描くもの (エディター部分)
     std::vector<const SceneSettingLook*> settingLooks_;              // エディターでの見せ方 (エディター部分)
     std::unordered_map<std::string, std::string> settingSpaces_;    // 設定の型 -> それが使われるゲームの空間
     std::unordered_map<std::string, std::string> gameSettingSpaces_;  // ゲームの設定の欄の型 (GameSettingInfo) -> そのゲームの空間
@@ -5081,6 +5144,7 @@ void RegisterEditor(editor::PluginRegistry& registry) {
     // チェックポイントの箱 (シーンビューの線)。
     RegisterCheckpointLines(registry);
     RegisterDataAssetEditor(registry);
+    RegisterEntityOutline(registry);  // アセットのプレビュー: シーンと Prefab
 }
 
 }  // namespace rm::game_production

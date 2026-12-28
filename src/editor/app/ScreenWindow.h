@@ -41,6 +41,11 @@ public:
     // 処理には必ずこれを使う。そういうダイアログは自分でメッセージループを回すので、
     // フレームに入り直してしまう。
     void Defer(std::function<void()> fn);
+    // 確かめる道具用: 次のフレームの絵を PNG に残す。
+    void ShootNext(std::filesystem::path png) {
+        shot_ = std::move(png);
+        Invalidate();
+    }
     void SetTitle(std::wstring_view title) { window_.SetTitle(title); }
     float Scale() const { return window_.Scale(); }
     const ui::Context& UiContext() const { return ctx_; }
@@ -118,6 +123,7 @@ private:
 
     double dueAt_ = 0;  // この時刻 (platform::NowSeconds) を過ぎたら描き直す (0: 待っていない)
     bool alive_ = false;
+    std::filesystem::path shot_;  // ShootNext
     bool inFrame_ = false;
     bool hiddenFramePosted_ = false;  // 見えない窓 (計る) の次のフレームを頼んである
     bool trackingMouse_ = false;
