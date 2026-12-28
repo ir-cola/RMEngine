@@ -319,7 +319,7 @@ R1 はライセンスの決定を待たずに作れる。公開 (itch.io へ送�
 `tools/make_installer.ps1` → `build/release/installer/` (中で `make_release.ps1` も走る)。設定は `tools/installer.iss` (Inno Setup 6.7)。
 
 - **形**: 小さなインストーラーを itch.io に置き、実行したときに本体を GitHub の Releases から落とす。いつも最新の版が入る
-- **置く場所**: 配布専用の公開リポジトリ (README だけ。コードは見せない)。名前は**仮**に `ir-cola/RMEngine-releases` (まだ作っていない)。★ 場所はインストーラーに焼き込まれるので、公開の前に名前を決める。変えたらインストーラーを作り直す
+- **置く場所**: 配布専用の公開リポジトリ (README だけ。コードは見せない)。【決定】(ユーザー 2026-12-29) https://github.com/ir-cola/RMEngine-releases (作った。Release はまだ無い)。★ 場所はインストーラーに焼き込まれるので、名前を変えない
 - **Release に付ける物は 2 つ**: `RMEngine-<版>.7z` と `latest.ini` (版・ファイルの名前・SHA-256)。インストーラーは `releases/latest/download/latest.ini` を読む。だから新しい版を出してもインストーラーは作り直さなくてよい。「Pre-release」にすると latest にならない
 - **確かめること**: SHA-256 が合わない・無い、名前に `/` や `..` があれば入れない。ハッシュも同じ場所から読むので、守れるのは壊れたときだけ (GitHub のアカウントが乗っ取られたときは守れない。それには署名が要る)
 - **入る場所**: 自分のユーザーだけ (`%LOCALAPPDATA%\Programs\RMEngine`。管理者の許可は要らない)。同じ場所へ上書きするので `EngineKey` が変わらず、入れたプラグインも残る見込み (8-b の 3)
