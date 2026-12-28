@@ -5436,6 +5436,17 @@ Play 中に打てるコマンドとログの欄 (新しいプラグイン「デ�
 3. 新規作成 → 「白紙」のプロジェクトを作って開く → エディターの枠が出る。ヘルプ (F1) も開く
 4. exe を右クリック → プロパティ → 詳細: 製品名 RMEngine・版 1.0.0・著作権 IRGames
 
+## 7-203. インストーラー (2026-12-29、版 1.0.0。入れる・更新・消すは画面なしで確認済み。画面では**未確認**)
+
+GitHub に本体を置く前でも、この PC の中だけで試せる。
+
+1. `powershell -NoProfile -ExecutionPolicy Bypass -File tools\make_installer.ps1 -BaseUrl http://127.0.0.1:18765/ -Out build\installer_test`
+2. `python -m http.server 18765 --bind 127.0.0.1 --directory build\installer_test\github` (開いたままにする)
+3. `build\installer_test\itch.io\RMEngine-Setup.exe` を開く → 日本語の画面・落とす進み具合 → スタートメニューに「RMEngine」
+4. 新規作成の保存先が `ドキュメント\RMEngine\Project` になっている
+5. RMEngine を開いたままもう一度インストーラー → 「RMEngine が動いています」。閉じると入る
+6. 設定 → アプリ → RMEngine をアンインストール → 作ったプロジェクトは残る
+
 ## 8. リフレクションとインスペクター
 
 **開き方**

@@ -33,9 +33,9 @@ With the upcoming game-making plugin, you will need Visual Studio 2022 with the
 
 
 == Getting started ==
-1. Extract the downloaded zip to any folder.
-   (Do not run it from inside the zip.)
-2. Open RM_Engine.exe.
+1. Open the installer (RMEngine-Setup.exe) you got from itch.io.
+   It downloads RMEngine from GitHub, so you need an internet connection.
+2. Open "RMEngine" from the Start menu.
 3. To use English, open the options page (4th item on the left) and change the
    language.
 4. Press "New project", choose "Blank" and create a project.
@@ -47,18 +47,25 @@ then choose "More info" and "Run anyway".
 
 
 == Updating and uninstalling ==
-IMPORTANT: By default, projects are saved in the "Project" folder inside this
-folder. Copy "Project" somewhere else before you delete or replace this folder.
+To update, close RMEngine and run the installer again. It always installs the
+latest version.
 
-To uninstall, delete this folder. To remove settings and logs as well, delete
-these two folders. You can paste the paths into the File Explorer address bar.
+To uninstall, open Windows Settings > Apps > Installed apps, choose RMEngine and
+uninstall it.
+
+Your projects are kept in both cases. By default they are saved here:
+  Documents\RMEngine\Project
+
+Settings and logs are also kept. To remove them, delete these two folders. You
+can paste the paths into the File Explorer address bar.
   %APPDATA%\RM_Engine
   %LOCALAPPDATA%\RM_Engine
 
 
 == Internet access ==
-RMEngine connects to the internet once at startup to read the list of available
-plugins. It also works offline.
+- The installer connects to GitHub to download RMEngine.
+- RMEngine connects to the internet once at startup to read the list of
+  available plugins. It also works offline.
 
 
 == Terms of use ==
@@ -110,6 +117,8 @@ version applies.
 == Credits ==
 - Some of the icons: ICOOON MONO (https://icooon-mono.com/)
   The icons are copyrighted by TopeconHeroes.
+- Installer: Inno Setup (https://jrsoftware.org/)
+  Archive extraction in the installer: 7-Zip (https://www.7-zip.org/, GNU LGPL)
 
 
 Copyright (C) 2026 IRGames

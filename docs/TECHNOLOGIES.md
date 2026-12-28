@@ -2477,10 +2477,18 @@ plugins/            ソフトはプラグインで足す (いまは「ゲーム�
 - **重さは交互に計る** — ノートの GPU は速さが勝手に揺れる。1 つのプロセスの中で「あり」「なし」を短く交互に描いて比べる (`Bench_Wet`)
 - **どこ** — `plugins/rm_engine/space3d/runtime/RendererShaders.*` (`kMemoryCsHlsl`・`MapKeptAt`)・`Renderer3D.cpp` (`StepMapMemory`)・`plugins/rm_engine/weather/runtime/Weather.cpp` (`WetKeepOf`)・`Falling.cpp` (`WetReached`)
 
+### インストーラー: Inno Setup・実行したときに本体を落とす・SHA-256 で確かめる (2026-12-29。docs/PLUGIN_DISTRIBUTION.md 8-d)
+
+- **Inno Setup**: 設定のファイル (`.iss`) と Pascal の短いコードからインストーラーの exe を作る無料の道具。スタートメニューの登録とアンインストールも作る
+- **本体は後から落とす**: インストーラーは GitHub の `releases/latest/download/latest.ini` (版・名前・ハッシュ) を読み、そこに書いてある `.7z` を落とす。新しい版を出してもインストーラーは同じ物を使える
+- **SHA-256**: 落とした物のハッシュが `latest.ini` と違えば入れない (途中で切れた・壊れた)
+- **管理者の許可が要らない入れ方**: `PrivilegesRequired=lowest` で自分のユーザーのフォルダー (`%LOCALAPPDATA%\Programs`) に入れる
+
 ## 追記の記録
 
 | 日付 | 足したこと |
 |---|---|
+| 2026-12-29 | インストーラー (Inno Setup・本体を GitHub から落とす・SHA-256) を足した |
 | 2026-12-28 | 配布用の exe (MSBuild のプロパティで切り替え・VERSIONINFO・/PDBALTPATH) を足した |
 | 2026-12-27 | Jolt の「当たる相手を選ぶ」(レイヤーの組の表・32 bit の印・眠っている物を起こす) を足した |
 | 2026-12-23 | 絵に「これまで」を覚えさせる (前の絵を読んで次を書く・世界に固定したテクセル・溜めてから足す・重さを交互に計る) を足した |

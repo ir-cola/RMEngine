@@ -2,6 +2,7 @@
 // エンジンがファイルを置く場所 - ここに 1 度だけ書く (Hub のオプションのページが見せる)。
 //
 //   <engine>/Project/                       新しいプロジェクト (既定)   engine = platform::EngineDirectory()
+//   ドキュメント/RMEngine/Project/          配布版 (RM_EDITOR_ONLY) の新しいプロジェクト (既定)
 //   <exe>/Plugins/<author>/<name>/          このエンジンが持つプラグイン
 //   %LOCALAPPDATA%\RM_Engine\Engines\<key>\Plugins\   このエンジン専用の、入っているプラグイン (EngineKey.h:
 //                                           エンジンのビルド / コピーごとに別)

@@ -12,7 +12,14 @@ namespace {
 fs::path LocalRoot() { return platform::GetKnownFolder(platform::KnownFolder::LocalAppData) / L"RM_Engine"; }
 }  // namespace
 
-fs::path DefaultProjects() { return platform::EngineDirectory() / L"Project"; }
+fs::path DefaultProjects() {
+#ifdef RM_EDITOR_ONLY
+    // 配布版: 入れ直しやアンインストールで作品が混ざらないように、エンジンのフォルダの外に置く
+    const fs::path documents = platform::GetKnownFolder(platform::KnownFolder::Documents);
+    if (!documents.empty()) return documents / L"RMEngine" / L"Project";
+#endif
+    return platform::EngineDirectory() / L"Project";
+}
 fs::path EnginePlugins() { return platform::ExeDirectory() / L"Plugins"; }
 fs::path InstalledPlugins() { return LocalRoot() / L"Engines" / PathFromUtf8(EngineKey(platform::ExeDirectory())) / L"Plugins"; }
 fs::path LegacyInstalledPlugins() { return LocalRoot() / L"Plugins"; }
