@@ -288,16 +288,25 @@ R1 はライセンスの決定を待たずに作れる。公開 (itch.io へ送�
 
 ### R1 を作った (2026-12-28。【決定】(ユーザー) エディターだけを配る・プラグインは 1 つも入れない)
 
-`tools/make_release.ps1` → `build/release/RMEngine-1.0.0/` と `RMEngine-1.0.0.zip` (17 ファイル・zip 1.3 MB)。上の表の「今」は作る前の姿。
+`tools/make_release.ps1` → `build/release/RMEngine-1.0.0/` (19 ファイル・2.6 MB。zip にするのはユーザー)。上の表の「今」は作る前の姿。
 
 - **エディターだけのビルド**: `/p:RmEditorOnly=true` で `RM_Engine.vcxproj` が `plugins/` を組み込まず、空の一覧 (`editor/plugin/NoPlugins.cpp`) を使う。ソースの一覧は 1 つのまま。出す先は `build/editor_only/` で、制作中のビルドと混ざらない
-- **入れる物**: RM_Engine.exe・RM_Engine.files.json・Lang・Help だけ。GameKit・Sdk・rmgen.exe はプラグイン (ゲーム制作) が使う物なので入れない (上の表の R1 の**変更**)
+- **入れる物**: RM_Engine.exe・RM_Engine.files.json・Lang・Help・README (日本語と英語) だけ。GameKit・Sdk・rmgen.exe はプラグイン (ゲーム制作) が使う物なので入れない (上の表の R1 の**変更**)
 - **外のライブラリ**: Jolt・Recast / Detour・meshoptimizer・stb_vorbis・KEMAR を使うのは全部プラグイン。エディターだけの exe には入らないので、ライセンスの文は要らない。プラグインを配るときは、そのプラグインの方に要る (★ meshoptimizer は今どこにも文が無い)
 - **PC のパス**: exe は `/PDBALTPATH` で .pdb の名前だけに。道具が全ファイルを調べ、残っていたら失敗にする。★ GameKit の .lib にはまだ残る (今回は配らない。プラグインを配る前に直す)
 - **版の情報**: ProductName・FileDescription = RMEngine / CompanyName = IRGames / 1.0.0 / LegalCopyright = Copyright (C) 2026 IRGames。制作中の exe にも同じ欄が入る (版は 0.0.x)
 - **版は 2 つ**: 制作中は `RM_ENGINE_VERSION` (0.0.x)、配る版は `RM_RELEASE_VERSION` (1.0.0)。Hub のアップデート情報も配る版は `resources/updates_release.json`
 - ★ **プラグインの「動くエンジンの版」は今のままだと合わない**: `make_plugin_package.ps1` は制作中の版 (0.0.x) を最小に書くので、1.0.0 はいつも「合う」になる。プラグインを配る前に、配る版で書くように決める
 - ★ **この版でできること**: Hub・空のプロジェクト・エディターの枠・ヘルプ・テーマ 3 つ。**ゲーム制作もイラストもプラグインなのでできない**。コードのあるプラグインを後から入れる仕組み (§6 段階 2) がまだ無い
+
+### 使うときの決まり (【決定】ユーザー 2026-12-28。文は `resources/release/README_ja.txt` / `README_en.txt`)
+
+- **作ったゲーム**: 無料でも有料でも自由に売ってよい。「RMEngine で作りました」の表示は任意
+- **起動のロゴ**: **有料版のゲーム制作プラグインだけ消せる** (2026-12-11 の「消せる設定つき」の**変更**。★ まだ作っていない: 今はだれでも設定で消せる)
+- **IRGames のエディターとプラグイン**: 使うのは自由・配り直しは禁止 (MIT の推しの**変更**。販売と改造した物の配布の禁止は Claude が README に書き足した = 確かめてもらう)。書き出したゲームに入る部品は、ゲームの一部として配れる
+- **ほかの人が作ったプラグイン**: 自由
+- **名前とロゴ**: 「作りました」の表示・紹介・レビューは自由。ほかの製品の名前やロゴ、公式に見せる使い方は不可 (Claude の推し)
+- ★ **有料版とぶつかること (決める)**: リポジトリが公開なので、有料版のコードもロゴを消す判定も見えて、自分でビルドすれば消せる。プラグインを公開の Releases に置く決定 (8-b) も、有料版には使えない。推し: 有料版のコードは非公開のリポジトリに分け、有料版は itch.io で売る
 
 ## 9. テストの方針 (憲法 5: 純粋な計算は I/O から離してテスト)
 

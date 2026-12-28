@@ -1,11 +1,11 @@
-﻿# 配布用のフォルダーと zip を作る (itch.io。docs/PLUGIN_DISTRIBUTION.md 8-c)。
+﻿# 配布用のフォルダーを作る (itch.io。docs/PLUGIN_DISTRIBUTION.md 8-c)。
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\make_release.ps1 [-Out <フォルダー>]
 #
-#   -Out   出す先 (既定: build\release)。中に RMEngine-<版>\ と RMEngine-<版>.zip
+#   -Out   出す先 (既定: build\release)。中に RMEngine-<版>\ (zip にするのは人がする)
 #
 # 入れるのはエディターだけ: プラグインは 1 つも組み込まず (/p:RmEditorOnly=true)、外のライブラリも入らない。
 # 版は src\base\Version.h の RM_RELEASE_VERSION。ビルドの出す先は build\editor_only\ で、制作中のビルドとは混ざらない。
-# 入れるファイルは、ビルドが書く RM_Engine.files.json にある物とその一覧だけ (.pdb・.lib・rmgen.exe は入らない)。
+# 入れるファイルは、ビルドが書く RM_Engine.files.json にある物とその一覧、README だけ (.pdb・.lib・rmgen.exe は入らない)。
 # 作った PC のパスが残っていたら失敗にする。itch.io へは送らない (送るのは人がする)。
 param([string]$Out = '')
 
@@ -31,9 +31,7 @@ if ($LASTEXITCODE -ne 0) { Write-Host "RELEASE FAILED (build). Log: $log"; exit 
 # --- 要る物だけを写す ---
 $bin = Join-Path $root 'build\editor_only\bin\x64\Release'
 $dir = Join-Path $Out $name
-$zip = Join-Path $Out "$name.zip"
 if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
-if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
 $list = [IO.File]::ReadAllText((Join-Path $bin 'RM_Engine.files.json')) | ConvertFrom-Json
 $files = @('RM_Engine.files.json') + @($list.files | ForEach-Object { $_.path })
 $bad = @($files | Where-Object { $_ -like 'Plugins/*' })
@@ -42,6 +40,12 @@ foreach ($f in $files) {
     $to = Join-Path $dir $f
     New-Item -ItemType Directory -Force (Split-Path $to) | Out-Null
     Copy-Item -LiteralPath (Join-Path $bin $f) -Destination $to
+}
+
+# README (resources\release\。版だけ入れ替える)。メモ帳で読めるように BOM 付き UTF-8・CRLF にする
+foreach ($f in Get-ChildItem -LiteralPath (Join-Path $root 'resources\release') -Filter 'README_*.txt' -File) {
+    $text = [IO.File]::ReadAllText($f.FullName).Replace('{{VERSION}}', $version) -replace "\r?\n", "`r`n"
+    [IO.File]::WriteAllText((Join-Path $dir $f.Name), $text, (New-Object Text.UTF8Encoding $true))
 }
 
 # --- 作った PC のパスが残っていないか (UTF-8 と UTF-16 の両方。区切りは \ と / と、JSON の \\) ---
@@ -61,14 +65,6 @@ foreach ($f in Get-ChildItem -LiteralPath $dir -Recurse -File) {
 }
 if ($found -gt 0) { Write-Host 'RELEASE FAILED (パス)'; exit 1 }
 
-# --- zip (中の区切りは /。一番上は RMEngine-<版>/) ---
-Add-Type -AssemblyName System.IO.Compression
-Add-Type -AssemblyName System.IO.Compression.FileSystem
-$archive = [IO.Compression.ZipFile]::Open($zip, [IO.Compression.ZipArchiveMode]::Create)
-try {
-    foreach ($f in $files) {
-        [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, (Join-Path $dir $f), "$name/$f", [IO.Compression.CompressionLevel]::Optimal)
-    }
-} finally { $archive.Dispose() }
-Write-Host ("RELEASE OK: {0} ({1} files, {2:N1} MB)" -f $zip, $files.Count, ((Get-Item -LiteralPath $zip).Length / 1MB))
+$made = @(Get-ChildItem -LiteralPath $dir -Recurse -File)
+Write-Host ("RELEASE OK: {0} ({1} files, {2:N1} MB)" -f $dir, $made.Count, (($made | Measure-Object Length -Sum).Sum / 1MB))
 exit 0

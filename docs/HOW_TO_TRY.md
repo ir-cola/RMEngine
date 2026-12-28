@@ -5431,9 +5431,9 @@ Play 中に打てるコマンドとログの欄 (新しいプラグイン「デ�
 
 ## 7-202. 配布用のエディター (プラグイン無し。2026-12-28、版 1.0.0。画面では**未確認**)
 
-1. `powershell -NoProfile -ExecutionPolicy Bypass -File tools\make_release.ps1` → `build\release\RMEngine-1.0.0.zip` ができる
-2. zip を別のフォルダーに展開して `RM_Engine.exe` を開く → Hub の左下が「バージョン 1.0.0」・プラグインの一覧が空・アップデート情報が 1.0.0 だけ
-3. 新規作成 → 「空」のプロジェクトを作って開く → エディターの枠が出る。ヘルプ (F1) も開く
+1. `powershell -NoProfile -ExecutionPolicy Bypass -File tools\make_release.ps1` → `build\release\RMEngine-1.0.0\` ができる
+2. それを別の場所に写して `RM_Engine.exe` を開く → Hub の左下が「バージョン 1.0.0」・プラグインの一覧が空・アップデート情報が 1.0.0 だけ
+3. 新規作成 → 「白紙」のプロジェクトを作って開く → エディターの枠が出る。ヘルプ (F1) も開く
 4. exe を右クリック → プロパティ → 詳細: 製品名 RMEngine・版 1.0.0・著作権 IRGames
 
 ## 8. リフレクションとインスペクター
