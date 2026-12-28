@@ -4,6 +4,7 @@
 # この PC のパスがないこと。終了コード 0 = どのゲームも書き出せて、走った。
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\check_export.ps1 [-Config Release] [-Part 1..4]
 # -Part N は 4 つに分けたうちの N 番目だけを調べる (4 つを同時に走らせると早い。4 つ全部で、-Part なしと同じ検査)。
+# 作業フォルダ (%TEMP%\rm_export_check_*) は、全部通ったら消す。失敗したときは調べられるように残す (次に走らせると作り直す)。
 # Visual Studio (書き出しがリンクに使う) と、作ったエンジン (tools\build.ps1) が要る。
 # エンジンのない別の PC (Windows Sandbox): docs/HOW_TO_TRY.md の「書き出したゲームを別の PC で」。
 param([ValidateSet('Debug', 'Release')][string]$Config = 'Release', [ValidateRange(0, 4)][int]$Part = 0)
@@ -17,7 +18,8 @@ if (-not (Test-Path $engine)) { Write-Host "check_export: エンジンがあり�
 # (作業フォルダの名前にこのリポジトリの場所の印を付ける: worktree を並べて同時に走らせても、互いのフォルダを消さない。
 # 印は場所で決まるので、走らせるたびに増えない - tests/Test.h の rmtest::TempPath と同じ考え)
 $mark = ([BitConverter]::ToString([Security.Cryptography.MD5]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($root.ToLowerInvariant()))) -replace '-', '').Substring(0, 8).ToLowerInvariant()
-$work = Join-Path $env:TEMP "rm_export_check_$mark"
+# (組ごとに別のフォルダ: 終わった組が自分の分を消しても、まだ走っているほかの組の分は残る)
+$work = Join-Path $env:TEMP $(if ($Part -gt 0) { "rm_export_check_${mark}_$Part" } else { "rm_export_check_$mark" })
 $log = Join-Path $env:LOCALAPPDATA 'RM_Engine\Logs\editor.log'
 if ($Part -gt 0) {
     # (同時に走るほかの組と、エディターのログを取り合わない)
@@ -1754,6 +1756,13 @@ public static class RmCheckWindow {
 }
 }
 
-if ($failed -gt 0) { Write-Host "check_export: $failed 個が失敗しました"; exit 1 }
+if ($failed -gt 0) { Write-Host "check_export: $failed 個が失敗しました (作業フォルダは残してあります: $work)"; exit 1 }
+# 通ったので作業フォルダを消す。終わったばかりのゲームのファイルが少しの間つかまれていることがあるので、数回試す。
+# 消せなくても検査の結果は変えない。
+for ($i = 0; $i -lt 5 -and (Test-Path -LiteralPath $work); $i++) {
+    if ($i -gt 0) { Start-Sleep -Milliseconds 500 }
+    Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+}
+if (Test-Path -LiteralPath $work) { Write-Host "check_export: 作業フォルダを消せませんでした: $work" }
 Write-Host 'check_export: すべて書き出して起動できました'
 exit 0
