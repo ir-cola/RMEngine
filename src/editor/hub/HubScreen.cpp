@@ -634,13 +634,7 @@ void HubScreen::DrawPlugins(ui::Context& c, Rect area) {
     auto& p = c.P();
     const Plugins& plugins = app_.GetPlugins();
     w::PlateText(c, ui::TakeTop(area, 40), Tr(L"プラグイン"), Style(24, theme::Text, true));
-    ui::TextStyle note = Style(13, theme::TextDim);
-    note.wrap = true;
-    note.v = ui::VAlign::Top;
-    w::PlateText(c, ui::TakeTop(area, 44),
-           Tr(L"インストールしたプラグインは、すべてのプロジェクトで使えます。前提のプラグインは一緒にインストールされます。削除はここだけでできます。"),
-           note);
-    ui::TakeTop(area, 4);
+    ui::TakeTop(area, 22);
     // ソフトで絞る (設計 1-b-2 A): すべて / テンプレートの木の各ソフト / 共通。
     const auto& groups = plugins.SoftwareGroups();
     if (!groups.empty()) {
@@ -659,7 +653,7 @@ void HubScreen::DrawPlugins(ui::Context& c, Rect area) {
     if (plugins.Entries().empty()) {
         const Rect box = ui::TakeTop(area, 80);
         w::DrawSurface(c, box, w::Surface::Panel, 8.f);
-        p.Text(box.Inset(24, 0, 24, 0), Tr(L"このエンジンにはプラグインが入っていません"), Style(15, theme::Text, true));
+        p.Text(box.Inset(24, 0, 24, 0), Tr(L"プラグインが入っていません"), Style(15, theme::Text, true));
         return;
     }
     // 行はスクロールする (ウィンドウの高さよりプラグインが多いとき)。
@@ -1125,10 +1119,6 @@ void HubScreen::DrawOptions(ui::Context& c, Rect area) {
         w::Separator(c, area.x, y - 4, area.w);
         y += 6;
     };
-    auto note = [&](std::wstring_view text) {
-        w::PlateText(c, {area.x, y, area.w, 20}, text, Style(12, theme::TextFaint));
-        y += 26;
-    };
     // ディスク上の場所と、あればエクスプローラーで見せるボタン。
     auto place = [&](std::string_view id, std::wstring_view label, const fs::path& path) {
         const Rect row{area.x, y, area.w, 36};
@@ -1191,18 +1181,14 @@ void HubScreen::DrawOptions(ui::Context& c, Rect area) {
         log::Info("オプションを変えました: {}", change.Label());
     }
     y += box.h;
-    note(Tr(L"自動アップデートは、エディターを配布する仕組みができたら効きます。プラグインの更新は「プラグイン」のページで行います。"));
-    y += 14;
+    y += 20;
 
     section(Tr(L"エディターの整合性"));
-    w::PlateText(c, {area.x, y, area.w - buttonW - 16, 36}, Tr(L"エンジンのファイルが欠けていないか・壊れていないかを調べます。入れたプラグインが古い・壊れているときは直せます。"),
-           Style(13, theme::TextDim));
     if (w::Button(c, "opt.integrity", {area.Right() - buttonW, y + 2, buttonW, 32}, Tr(L"確認する"))) RunIntegrityCheck();
     y += 56;
 
     section(Tr(L"新しいプロジェクト"));
     place("opt.projects", Tr(L"既定の保存先"), paths::DefaultProjects());
-    note(Tr(L"「新規作成」で最初から入っている場所です。作るときに「参照…」でほかの場所にもできます。"));
     y += 14;
 
     section(Tr(L"エンジンのファイル"));
@@ -1535,7 +1521,7 @@ void HubScreen::DrawNewProject(ui::Context& c) {
 
     // --- 木 (行は深さでインデントする。選ぶとプラグインを先にインストールするなら印を付ける)
     p.Text({left.x, left.y, left.w, 20}, Tr(L"テンプレート"), Style(12, theme::TextDim, true));
-    const Rect list{left.x, left.y + 26, left.w, left.h - 26 - 26};
+    const Rect list{left.x, left.y + 26, left.w, left.h - 26};
     w::DrawSurface(c, list, w::Surface::Panel, 6.f);
     const Rect view = list.Inset(4, 4, 4, 4);
     constexpr float kRowH = 40.f;
@@ -1566,7 +1552,6 @@ void HubScreen::DrawNewProject(ui::Context& c) {
         if (b.doubleClicked && t) CreateNewProject();
     }
     w::EndScroll(c, "np.tree", view, content);
-    p.Text({left.x, list.Bottom() + 6, left.w, 18}, Tr(L"テンプレートは、プラグインが持ってきます。"), Style(11, theme::TextFaint));
 
     // --- 名前と場所 (下)、その上に選んだテンプレート
     constexpr float kFieldsH = 24 + 46 + 24 + 44 + 26 + 40;
@@ -1634,10 +1619,7 @@ void HubScreen::DrawTemplateDetails(ui::Context& c, const Rect& r, size_t node) 
     y += 46;
 
     const std::vector<PluginId> needed = TemplatePlugins(tree, node);
-    if (needed.empty()) {
-        p.Text({r.x, y, r.w, 20}, Tr(L"プラグインは使いません。"), Style(12, theme::TextFaint));
-        return;
-    }
+    if (needed.empty()) return;
     const bool below = node + 1 < tree.nodes.size() && tree.nodes[node + 1].parent == node;
     p.Text({r.x, y, r.w, 20}, below ? Tr(L"使うプラグイン (この下のテンプレートの分も入ります)") : Tr(L"使うプラグイン"),
            Style(12, theme::TextDim, true));

@@ -9,5 +9,3 @@ The core panels every software has. Toggle them in the Window menu.
 | Console | The log (info, warnings, errors) |
 | Assets | The files in the project's `Assets` folder. Drag them onto inspector fields or the scene |
 | Help | This help. Closed at first (F1 opens it) |
-
-Software adds its own panels (Scene, Game ...). Their help is on the Plugins tab.

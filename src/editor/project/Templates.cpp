@@ -55,7 +55,7 @@ const ProjectTemplate& BlankTemplate() {
         t.id = "blank";
         t.path = {"blank"};
         t.name = WideToUtf8(TrKey(L"白紙"));
-        t.description = WideToUtf8(TrKey(L"何も入っていないプロジェクト。プラグインを足して育てます。"));
+        t.description = WideToUtf8(TrKey(L"何も入っていないプロジェクト。"));
         t.order = -1000;  // いつも最初
         return t;
     }();

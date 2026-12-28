@@ -5,12 +5,7 @@
     {
       "version": "1.0.0",
       "date": "2026-12-28",
-      "items": [
-        {
-          "ja": "最初の配布版です。エディター本体だけが入っています (プラグインは入っていません)",
-          "en": "The first release. It contains the editor only (no plugins)"
-        }
-      ]
+      "items": []
     }
   ]
 }
