@@ -100,4 +100,9 @@ https://github.com/ir-cola/RMEngine/issues
 含まれることがあります。送る前に中身を確かめてください。
 
 
+■ 使わせてもらっている素材
+- 画面のアイコンの一部: ICOOON MONO (https://icooon-mono.com/)
+  アイコンの著作権は TopeconHeroes にあります。
+
+
 Copyright (C) 2026 IRGames

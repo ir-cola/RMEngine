@@ -107,4 +107,9 @@ If there is any difference between the Japanese and English terms, the Japanese
 version applies.
 
 
+== Credits ==
+- Some of the icons: ICOOON MONO (https://icooon-mono.com/)
+  The icons are copyrighted by TopeconHeroes.
+
+
 Copyright (C) 2026 IRGames
