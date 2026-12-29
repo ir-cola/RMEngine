@@ -778,7 +778,7 @@ void AssetPanel::Inspect(const std::string& which) {
             InspectBlock edit;
             edit.type = &ctype;
             edit.title = Tr(fileType->label);
-            edit.note = fileType->note ? Tr(fileType->note) : Tr(L"変えるとすぐに使っている所 (シーンビューなど) に出て、編集が終わるとファイルに書きます。Ctrl+Z で戻せます");
+            edit.note = fileType->note ? Tr(fileType->note) : Tr(L"変えるとすぐに使っている所に出て、編集が終わるとファイルに書きます。Ctrl+Z で戻せます");
             edit.resolve = [content]() -> reflect::EditTarget {
                 if (!content->ok || content->object.Empty()) return {};
                 return {content->object.Get(), &content->unknowns};
@@ -817,7 +817,7 @@ void AssetPanel::Inspect(const std::string& which) {
         InspectBlock settings;
         settings.type = type;
         settings.title = Utf8ToWide(TrU8(type->label));
-        settings.note = Tr(L"変えると .meta にすぐ書き、使っている所 (シーンビューなど) が読み直します。Ctrl+Z で戻せます");
+        settings.note = Tr(L"変えると .meta にすぐ書き、使っている所が読み直します。Ctrl+Z で戻せます");
         settings.resolve = [view, guid]() -> reflect::EditTarget {
             if (view->guid != guid || view->object.Empty()) return {};
             return {view->object.Get(), &view->unknowns};

@@ -1168,7 +1168,10 @@ void HubScreen::DrawOptions(ui::Context& c, Rect area) {
         }
     }
     reflect::Unknowns& unknowns = app_.Settings().OptionsUnknowns();
-    const inspector::Block block{&reflect::TypeOf<Options>(), &opts, &unknowns, {}, {}, {}};
+    inspector::Block block{&reflect::TypeOf<Options>(), &opts, &unknowns, {}, {}, {}};
+#ifdef RM_EDITOR_ONLY
+    block.hidden = {"autoUpdate"};  // 配布版: まだ効かないので出さない
+#endif
     // オプションの数だけの高さ (インスペクターが描きながら測る): 自前のスクロールバーはない。
     const Rect box{area.x - 12, y, area.w + 12, std::max(3 * 30.f + 20, optionsInspector_.contentHeight)};
     if (auto edit = inspector::Draw(c, optionsInspector_, box, std::span(&block, 1))) {
@@ -1339,7 +1342,7 @@ void HubScreen::FinishIntegrityCheck(const IntegrityResult& r) {
         if (problems.size() > shown) text += TrF(L"\n… ほか {} 個", problems.size() - shown);
     }
     if (integrityStale_.empty()) {
-        text += L"\n\n" + Tr(L"入れたプラグインも、エンジンのものと同じです。");
+        if (!app_.GetPlugins().InstalledManifests().empty()) text += L"\n\n" + Tr(L"入れたプラグインも、エンジンのものと同じです。");
     } else {
         text += L"\n\n" + Tr(L"入れたプラグインのうち、エンジンのものと違う (古い・壊れている) もの:");
         for (const PluginId& id : integrityStale_) text += L"\n・" + Utf8ToWide(TrU8(app_.GetPlugins().DisplayName(id)));

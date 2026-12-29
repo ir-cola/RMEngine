@@ -1000,7 +1000,7 @@ std::vector<w::MenuItem> EditorScreen::MenuItems(Menu m) const {
                 }
                 items.push_back(std::move(it));
             }
-            if (items.empty()) items.push_back({Tr(L"このエンジンにはプラグインがありません"), L"", false});
+            if (items.empty()) return {{Tr(L"プラグインがありません"), L"", false}};
             items.push_back({L"", L"", true, true});
             items.push_back({Tr(L"削除・再インストールは Hub の「プラグイン」で行います"), L"", false});
             return items;
@@ -1199,7 +1199,14 @@ void EditorScreen::DrawMenuBar(ui::Context& c, Rect r) {
     auto& p = c.P();
     w::DrawBar(c, r, theme::Sidebar);
     static const wchar_t* kTitles[] = {TrKey(L"ファイル"), TrKey(L"編集"), TrKey(L"ウィンドウ"), TrKey(L"プラグイン"), TrKey(L"ヘルプ"), TrKey(L"デバッグ")};
-    const int count = static_cast<int>(Menu::Count);  // (デバッグも: ゲームの ゲームデバッグ がある)
+    // 最後の「デバッグ」は、ソフトが無ければ出さない (入れる項目が無い。Debug ビルドにはテスト用の項目がある)。
+#ifdef _DEBUG
+    const bool debugMenu = true;
+#else
+    const bool debugMenu = Active().software != nullptr;
+#endif
+    static_assert(static_cast<int>(Menu::Debug) + 1 == static_cast<int>(Menu::Count));
+    const int count = static_cast<int>(Menu::Count) - (debugMenu ? 0 : 1);
     float x = r.x + 6;
     for (int i = 0; i < count; ++i) {
         const std::wstring menuTitle = Tr(kTitles[i]);
@@ -1253,12 +1260,7 @@ void EditorScreen::DrawSoftTabs(ui::Context& c, Rect r) {
     const bool running = Active().software && Active().software->Running();
     w::DrawBar(c, r, running ? theme::RunningBar() : theme::Bg);
     w::Separator(c, r.x, r.Bottom() - 1, r.w);
-    if (!workspaces_[0]->type) {
-        // "software" を出すプラグインがないので、表示するタブがない。
-        p.Text(r.Inset(16, 0, 16, 0), Tr(L"ソフトはまだありません — プラグインを追加すると、ここにソフト (ゲーム・イラスト・作曲 …) のタブが並びます"),
-               Style(12, theme::TextFaint));
-        return;
-    }
+    if (!workspaces_[0]->type) return;  // "software" を出すプラグインがないので、表示するタブがない
     float x = r.x + 8;
     for (size_t i = 0; i < workspaces_.size(); ++i) {
         const std::wstring title = workspaces_[i]->Title();
@@ -1287,11 +1289,11 @@ void EditorScreen::DrawHierarchy(ui::Context& c, Rect r) {
         tree::Draw(c, ws.treeState, *src, r);
         return;
     }
+    if (!ws.software) return;
     ui::TextStyle hint = Style(12, theme::TextFaint);
     hint.wrap = true;
     hint.v = ui::VAlign::Top;
-    c.P().Text(r.Inset(12, 10, 12, 10),
-               ws.software ? Tr(L"このソフトは階層を使いません。") : Tr(L"ソフトを入れると、ここに中身 (ゲームならエンティティの親子) が並びます。"), hint);
+    c.P().Text(r.Inset(12, 10, 12, 10), Tr(L"このソフトは階層を使いません。"), hint);
 }
 
 void EditorScreen::DrawInspector(ui::Context& c, Rect r) {
@@ -1390,14 +1392,7 @@ void EditorScreen::DrawInspector(ui::Context& c, Rect r) {
 
 void EditorScreen::DrawStart(ui::Context& c, Rect r) {
     auto& p = c.P();
-    const float cy = r.y + r.h * 0.5f;
-    p.Text({r.x, cy - 46, r.w, 30}, Tr(L"ソフトがまだありません"), Style(20, theme::Text, true, ui::HAlign::Center));
-    ui::TextStyle body = Style(13, theme::TextDim, false, ui::HAlign::Center);
-    body.wrap = true;
-    body.v = ui::VAlign::Top;
-    p.Text({r.x + 40, cy - 6, r.w - 80, 80},
-           Tr(L"ゲーム・イラスト・作曲・3D モデルなどの機能は、プラグインとして追加します。\nプラグインを入れると上のタブにソフトが並び、ここにそのソフトのパネルが表示されます。"),
-           body);
+    p.Text(r, Tr(L"ソフトがまだありません"), Style(20, theme::Text, true, ui::HAlign::Center));
 }
 
 void EditorScreen::DrawConsole(ui::Context& c, Rect r) { console_.Draw(c, r); }
@@ -1551,11 +1546,8 @@ void EditorScreen::DrawModal(ui::Context& c) {
     }
 
     if (modal_ == Modal::About) {
-        const Rect cr = w::BeginModal(c, 520, 230, Tr(L"RM Engine について"));
-        p.Text({cr.x, cr.y, cr.w, cr.h - 48},
-               TrF(L"RM Engine  バージョン {}\n\nゲーム・イラスト・作曲・3D モデルなどを、プラグインを足して 1 つのソフトで作るための制作環境。",
-                           kEngineVersionW),
-               body);
+        const Rect cr = w::BeginModal(c, 520, 170, Tr(L"RM Engine について"));
+        p.Text({cr.x, cr.y, cr.w, cr.h - 48}, TrF(L"RM Engine  バージョン {}", kEngineVersionW), body);
         if (w::Button(c, "about.ok", {cr.Right() - 110, cr.Bottom() - 36, 110, 36}, Tr(L"閉じる"), w::ButtonKind::Primary) ||
             key(ui::Key::Enter) || key(ui::Key::Escape)) {
             modal_ = Modal::None;

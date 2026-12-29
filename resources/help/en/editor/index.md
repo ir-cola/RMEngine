@@ -3,8 +3,7 @@
 The screen you get when you open a project from the Hub.
 
 ## The top bar
-- **Menu**: File (save, back to Hub, quit), Edit (undo, redo), Window (open / close panels, layouts), Plugins (install), Help, Debug
-- **Software tabs**: switch between the "software" plugins provide (such as Game). Each software has its own panel layout and undo history
+- **Menu**: File (save, back to Hub, quit), Edit (undo, redo), Window (open / close panels, layouts), Plugins (install), Help
 
 ## Saving
 - **Ctrl+S** saves. Unsaved changes put a `*` in the title

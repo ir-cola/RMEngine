@@ -4,7 +4,7 @@ The first screen you see when RM Engine starts. Switch pages with the sidebar on
 
 ## Projects
 - Recently opened projects. Click a column header to sort, and use the box above to search
-- **New**: pick a template (empty, 3D game, 2D game ...), a name and a folder
+- **New**: pick a template, a name and a folder
 - **Open**: pick a `.rmpf` file
 - Right-click a row (or "…"): open, rename (with its folder), show in Explorer, remove from the list
 
