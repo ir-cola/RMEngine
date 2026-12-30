@@ -879,7 +879,8 @@ public:
         if (name == "debugConsole") push(reflect::TypeOf<ExportSettings>(), "debugConsole", &exportSettings_, &exportUnknowns_);
     }
 
-    // 起動のロゴ (GameExport.h の SplashSettings。プロジェクトの書き出しの設定: Undo できる) と、その「試しに見る」。
+    // 起動のロゴ (GameExport.h の SplashSettings。プロジェクトの書き出しの設定: Undo できる) と、その下のプレビューの画面。
+    // 画面はいつも出ている: ふだんは最初の 1 枚を止めて見せ、「試しに見る」で始めから流し、終わると最初の 1 枚に戻る。
     // 返すのは、その下の y。
     float DrawSplashSettings(ui::Context& c, const Rect& area, float y) {
         editor::inspector::Block b{&reflect::TypeOf<ExportSettings>(), &exportSettings_, &exportUnknowns_, {}, {}, {}};
@@ -897,25 +898,32 @@ public:
             host_.Redraw();
         }
         y = box.Bottom() + 4;
-        const bool on = splashPreview_.on;
+        SplashPreview& sp = splashPreview_;
+        // 設定を変えた (Undo も): プレビューを作り直す (流している途中なら止まる)。
+        if (std::string sig = json::Write(reflect::Save(exportSettings_.splash), false); !sp.made || sp.sig != sig) {
+            MakeSplashPreview();
+            sp.sig = std::move(sig);
+        }
+        const bool on = sp.on;
         if (editor::w::Button(c, "splash_preview", {area.x, y, 220, 26}, on ? Tr(L"試しに見るのを止める") : Tr(L"起動のロゴを試しに見る"),
                               editor::w::ButtonKind::Secondary)) {
             if (on) {
-                splashPreview_.on = false;
+                sp.on = false;
             } else {
                 StartSplashPreview();
             }
         }
         y += 34;
-        if (!splashPreview_.on) return y;
         // 書き出したゲームと同じ描き方 (game/Splash.h) で、16:9 の箱の中に。クリックで今のロゴを飛ばす (ゲームと同じ決まり)。
-        SplashPreview& sp = splashPreview_;
-        const double now = platform::NowSeconds();
-        sp.clock.Advance(now - sp.last, true);
-        sp.last = now;
+        if (sp.on) {
+            const double now = platform::NowSeconds();
+            sp.clock.Advance(now - sp.last, true);
+            sp.last = now;
+            if (sp.clock.Done()) sp.on = false;
+        }
         const float w = std::min(area.w, 480.f);
         const Rect view{area.x, y, w, w * 9 / 16};
-        if (c.In().pressed[0] && view.Contains(c.In().mouseX, c.In().mouseY) && sp.plan.skippable) sp.clock.Skip(true);
+        if (sp.on && c.In().pressed[0] && view.Contains(c.In().mouseX, c.In().mouseY) && sp.plan.skippable) sp.clock.Skip(true);
         ID2D1DeviceContext* dc = c.P().DC();
         if (sp.dc != dc || sp.generation != host_.Graphics().Generation()) {
             sp.images.clear();
@@ -926,21 +934,20 @@ public:
             sp.dc = dc;
             sp.generation = host_.Graphics().Generation();
         }
-        const size_t i = sp.clock.Card();
+        const size_t i = sp.on ? sp.clock.Card() : 0;
         const bool any = i < sp.plan.cards.size() && i < sp.images.size();
-        game::DrawSplash(c.P(), view, sp.plan.background, any ? sp.images[i].Get() : nullptr, any && sp.plan.cards[i].tint, sp.clock.Alpha());
-        if (sp.clock.Done()) {
-            sp.on = false;
-        } else {
-            c.RequestAnimation();
-        }
+        game::DrawSplash(c.P(), view, sp.plan.background, any ? sp.images[i].Get() : nullptr, any && sp.plan.cards[i].tint, sp.on ? sp.clock.Alpha() : 1.f);
+        if (sp.on) c.RequestAnimation();
         return view.Bottom() + 12;
     }
 
-    // 試しに見る: 今の設定から、書き出しと同じ並び (SplashPlanOf + チームのロゴ) を作って流す。
-    void StartSplashPreview() {
+    // プレビューの画面の中身: 今の設定から、書き出しと同じ並び (SplashPlanOf + チームのロゴ) を作る (止まっている)。
+    void MakeSplashPreview() {
         SplashPreview& sp = splashPreview_;
+        std::string sig = std::move(sp.sig);
         sp = {};
+        sp.sig = std::move(sig);
+        sp.made = true;
         const SplashSettings& s = exportSettings_.splash;
         game::SplashPlan plan = SplashPlanOf(s);
         if (!plan.cards.empty()) {
@@ -955,14 +962,20 @@ public:
             sp.bytes.push_back(std::move(*bytes));
             plan.cards.push_back({PathToUtf8(file.filename()), l.seconds, false});
         }
-        if (plan.cards.empty()) {
+        sp.plan = std::move(plan);
+    }
+
+    // 試しに見る: 始めから流す (絵のファイルも読み直す)。
+    void StartSplashPreview() {
+        MakeSplashPreview();
+        SplashPreview& sp = splashPreview_;
+        if (sp.plan.cards.empty()) {
             log::Info("起動のロゴ: 出すロゴがありません (エンジンのロゴがオフで、チームのロゴもありません)");
             return;
         }
         std::vector<float> seconds;
-        for (const game::SplashCard& card : plan.cards) seconds.push_back(card.seconds);
-        sp.clock = game::SplashClock(std::move(seconds), plan.fade);
-        sp.plan = std::move(plan);
+        for (const game::SplashCard& card : sp.plan.cards) seconds.push_back(card.seconds);
+        sp.clock = game::SplashClock(std::move(seconds), sp.plan.fade);
         sp.last = platform::NowSeconds();
         sp.on = true;
         host_.Redraw();
@@ -2367,16 +2380,7 @@ private:
                 ChooseSpace(views_[static_cast<size_t>(chosen)].info->space);
             }
         }
-        float h = 30;
-        ui::TextStyle note;
-        note.size = 12;
-        note.color = theme::TextDim;
-        note.wrap = true;
-        const std::wstring text = Tr(L"シーンビューの上の 3D / 2D は見え方だけを変えます (2D: 同じシーンを正面から平行投影で)。2D 空間のゲームを作るときは、ここで 2D を選びます");
-        const float th = p.TextHeight(text, 12, r.w - 28);
-        p.Text({r.x + 14, y + h, r.w - 28, th}, text, note);
-        h += th + 10;
-        return h;
+        return 40;
     }
 
     // ゲームビューの上 (停止中): 止まっていること、それとゲーム設定 (最初のカメラ ...)。
@@ -2977,10 +2981,7 @@ private:
                 }
             }
             y += 30;
-            const std::wstring note = Tr(L"書き出したゲームはこのシーンから始まります (エディターの Play は開いているシーンから)。シーンごとの値 (重力・空) は、ヒエラルキーの一番上のシーンの行を押すとインスペクターに出ます");
-            const float h = p.TextHeight(note, 12, r.w - 28);
-            p.Text({r.x + 14, y, r.w - 28, h}, note, ts);
-            y += h + 10;
+            y += 6;
             // 下の「シーンの切り替えの演出」(既定) を、Play せずにゲームビューで流す。
             if (editor::w::Button(c, "preview_transition", {r.x + 14, y, 300, 26}, Tr(L"切り替えの演出を試し見 (ゲームビュー)"), editor::w::ButtonKind::Secondary,
                                   !Running())) {
@@ -2990,10 +2991,6 @@ private:
         }
         if (tab == 0) y += DrawSpaceChoice(c, r, y);
         if (tab == 2) {
-            const std::wstring note = Tr(L"グローバル変数はゲーム全体の値で、rm::Save で保存できます。Play 中の rm::Save は、このプロジェクトの Library/Saves に書きます (書き出したゲームは %LOCALAPPDATA% の「exe の名前/Saves」)");
-            const float h = p.TextHeight(note, 12, r.w - 28);
-            p.Text({r.x + 14, y, r.w - 28, h}, note, ts);
-            y += h + 6;
             if (editor::w::Button(c, "delete_saves", {r.x + 14, y, 230, 26}, Tr(L"セーブを消す (Library/Saves)"))) {
                 editor::PostToUi([this] { DeleteSaves(); });
             }
@@ -5029,9 +5026,11 @@ private:
     editor::inspector::State outputInspector_;
     editor::inspector::State debugInspector_;
     editor::inspector::State splashInspector_;  // 起動のロゴ
-    // 起動のロゴの「試しに見る」(DrawSplashSettings)。
+    // 起動のロゴのプレビューの画面 (DrawSplashSettings)。
     struct SplashPreview {
-        bool on = false;
+        bool made = false;  // plan と bytes を作った (作った時の設定は sig)
+        std::string sig;
+        bool on = false;    // 流している (止まっている: 最初の 1 枚を見せる)
         game::SplashPlan plan;
         std::vector<std::string> bytes;  // plan.cards と同じ順の絵のファイル
         std::vector<Microsoft::WRL::ComPtr<ID2D1Bitmap>> images;

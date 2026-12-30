@@ -272,6 +272,7 @@ std::unique_ptr<ToolWindow> EditorScreen::Workspace::OpenToolWindow(ToolWindowSp
     }
     auto w = std::make_unique<ShapedWindow>(editor_.app_, std::move(spec));
     if (!w->Open(editor_.Hwnd())) return nullptr;
+    if (editor_.screenBench_) editor_.benchTool_ = w.get();
     return w;
 }
 
@@ -489,8 +490,10 @@ void EditorScreen::LoadLayout() {
         const json::Value key = WorkspaceKey(ws->type);
         std::optional<dock::Layout> loaded;
         const json::Value* view = nullptr;
+        const json::Value* knownPanels = nullptr;  // 保存した版が知っていたパネル (前の版の配置には無い)
         for (const auto& e : entries.Items()) {
             if (!SameKey(e, key)) continue;
+            knownPanels = e.Find("panels");
             loaded = dock::Layout::FromJson(e.Get("layout"));
             if (!loaded) broken = true;
             view = e.Find("view");
@@ -502,8 +505,18 @@ void EditorScreen::LoadLayout() {
                                             AssetPanel::kMinThumbnail, AssetPanel::kMaxThumbnail);
         }
         if (ws->software) ws->software->LoadView(view ? *view : json::Value());
-        dock::Layout layout = loaded ? std::move(*loaded) : ws->DefaultLayout();
+        const bool saved = loaded.has_value();
+        dock::Layout layout = saved ? std::move(*loaded) : ws->DefaultLayout();
         layout.Sanitize(ws->dock.PanelIds());
+        if (saved) {
+            // 後の版で増えたパネル (PanelType::nextTo) は、1 度だけ足す (その後で閉じたら閉じたまま)。
+            for (const dock::PanelType& t : ws->dock.PanelTypes()) {
+                if (t.nextTo.empty()) continue;
+                const bool known = knownPanels && std::any_of(knownPanels->Items().begin(), knownPanels->Items().end(),
+                                                              [&](const json::Value& id) { return id.AsString() == t.id; });
+                if (!known) layout.AddBeside(t.id, t.nextTo);
+            }
+        }
         ws->dock.SetLayout(std::move(layout));
     }
     help_.LoadState(layoutDoc_.Get("help"));
@@ -611,6 +624,9 @@ void EditorScreen::SaveLayout() {
             entry = &entries->Items().back();
         }
         entry->Set("layout", ws->dock.GetLayout().ToJson());
+        json::Value panels = json::Value::MakeArray();
+        for (const std::string& id : ws->dock.PanelIds()) panels.Push(id);
+        entry->Set("panels", std::move(panels));
         if (!ws->named.Empty() || entry->Find("named")) entry->Set("named", ws->named.ToJson());
         json::Value* assets = entry->Find("assets");
         if (!assets || !assets->IsObject()) assets = &entry->Set("assets", json::Value::MakeObject());
@@ -1205,6 +1221,18 @@ void EditorScreen::OnFrame(ui::Context& c, float width, float height) {
                                  PostMessageW(Hwnd(), WM_LBUTTONDOWN, MK_LBUTTON, at);
                                  PostMessageW(Hwnd(), WM_LBUTTONUP, 0, at);
                              }});
+    }
+    if (screenBench_) {
+        const auto target = [this]() -> ScreenWindow& { return screenBench_->ToTool() && benchTool_ ? *benchTool_ : *this; };
+        screenBench_->Tick(c, {[target](const fs::path& png) { target().ShootNext(png); },
+                               [target](unsigned message, float x, float y) {
+                                   ScreenWindow& w = target();
+                                   PostMessageW(w.Hwnd(), message, 0, MAKELPARAM(std::lround(x * w.Scale()), std::lround(y * w.Scale())));
+                               },
+                               [target](char key) {
+                                   PostMessageW(target().Hwnd(), WM_KEYDOWN, static_cast<WPARAM>(key), 0);
+                                   PostMessageW(target().Hwnd(), WM_KEYUP, static_cast<WPARAM>(key), 0);
+                               }});
     }
 }
 

@@ -32,6 +32,9 @@ struct PanelType {
     std::wstring title;   // タブの表示名
     std::function<void(ui::Context&, const ui::Rect&)> draw;
     std::string help;  // ヘルプのページの ID (HelpPage)。空でなければ、タブの右クリックのメニューに「ヘルプ」
+    // 後の版で増えたパネル: 前の版で保存した配置 (このパネルをまだ知らない) を開いたとき、このパネルの隣にタブで足す
+    // (EditorScreen::LoadLayout)。空: 足さない (「ウィンドウ」のメニューから開く)。
+    std::string nextTo;
 };
 
 class DockSpace {

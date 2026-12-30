@@ -84,6 +84,7 @@
 #include <numbers>
 #include <set>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <tuple>
 #include <unordered_map>
@@ -121,6 +122,9 @@ Jolt& JoltOnce() {
             log::Info("物理 (Jolt): {}", text);
         };
         JPH_IF_ENABLE_ASSERTS(JPH::AssertFailed = [](const char* expression, const char* message, const char* file, JPH::uint line) {
+            // エンジンで回るタイヤが無い乗り物 (飛行機) は正しい使い方だが、Jolt は「回るタイヤの割合の合計が 1」を
+            // タイヤの数を見ずに確かめる (WheeledVehicleController::PostCollide)。割合はこの後使われない。
+            if (std::string_view(expression).find("sum_torque_factors") != std::string_view::npos) return false;
             log::Error("物理 (Jolt) の確認に失敗しました: {} {} ({}:{})", expression, message ? message : "", file, line);
             return true;  // (デバッガーで止める)
         };)

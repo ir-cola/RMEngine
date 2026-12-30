@@ -1,8 +1,9 @@
 // 絵のソフト (イラスト)。設計: docs/PAINT.md。
 //
 //   キャンバス    絵を見せ、ペン・消しゴム・塗りつぶし・図形・直線で描く (ホイールで拡大、中ボタン / Space / 手のひらで動かす)
-//   道具          道具を選ぶ正方形のボタンと、描く色・もう 1 つの色
-//   道具の設定    今の道具の太さ・筆圧の効き … (インスペクターの部品。見た目の好みなので Undo に積まず SaveView に残す)
+//   道具          道具を選ぶ正方形のボタンと、描く色・もう 1 つの色 (押すと色を選ぶ小窓)・入れ替え・透明
+//   道具の設定    今の道具の太さ・筆圧の効き … を組に分けて (インスペクターの部品。見た目の好みなので Undo に積まず SaveView に残す)
+//   ペン先        筆の一覧 (ペン / 消しゴム)
 //   色            色を選ぶ部品 (透明度つき) と #RRGGBBAA の欄
 //   階層 (核)     この絵のレイヤー (上が手前)。目で表示を切り替え、ドラッグで並べ替え、右クリックで足す・消す・結合
 //   インスペクター (核)  選んだレイヤーの名前・表示・不透明度・透明の所を守る
@@ -24,6 +25,7 @@
 #include "core/paint/StrokeFilters.h"
 #include "core/reflect/Data.h"
 #include "core/reflect/FieldCommand.h"
+#include "editor/help/HelpPage.h"
 #include "editor/inspector/Inspector.h"
 #include "editor/lang/Lang.h"
 #include "editor/app/Paths.h"
@@ -55,6 +57,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -79,6 +82,7 @@ using ui::Rect;
 constexpr char kCanvasPanel[] = "illust.canvas";
 constexpr char kToolsPanel[] = "illust.tools";
 constexpr char kSettingsPanel[] = "illust.settings";
+constexpr char kBrushesPanel[] = "illust.brushes";
 constexpr char kColorPanel[] = "illust.color";
 
 paint::Rgba8 ToRgba8(const Color& c) {
@@ -239,15 +243,17 @@ public:
 
     // ---- Software ---------------------------------------------------------------------------
     std::vector<editor::dock::PanelType> Panels() override {
+        const std::string help = editor::HelpPage("rm_engine/illustration");
         return {
-            {kCanvasPanel, TrKey(L"キャンバス"), [this](ui::Context& c, const Rect& r) { DrawCanvas(c, r); }},
-            {kToolsPanel, TrKey(L"道具"), [this](ui::Context& c, const Rect& r) { DrawTools(c, r); }},
-            {kSettingsPanel, TrKey(L"道具の設定"), [this](ui::Context& c, const Rect& r) { DrawSettings(c, r); }},
-            {kColorPanel, TrKey(L"色"), [this](ui::Context& c, const Rect& r) { DrawColor(c, r); }},
+            {kCanvasPanel, TrKey(L"キャンバス"), [this](ui::Context& c, const Rect& r) { DrawCanvas(c, r); }, help},
+            {kToolsPanel, TrKey(L"道具"), [this](ui::Context& c, const Rect& r) { DrawTools(c, r); }, help},
+            {kSettingsPanel, TrKey(L"道具の設定"), [this](ui::Context& c, const Rect& r) { DrawSettings(c, r); }, help},
+            {kBrushesPanel, TrKey(L"ペン先"), [this](ui::Context& c, const Rect& r) { DrawBrushes(c, r); }, help, kSettingsPanel},
+            {kColorPanel, TrKey(L"色"), [this](ui::Context& c, const Rect& r) { DrawColor(c, r); }, help},
         };
     }
 
-    // docs/PAINT.md 10 章: 左に道具、その下に道具の設定と色。真ん中はキャンバス (上から下まで縦長)。右の列は上から
+    // docs/PAINT.md 10 章: 左に道具、その下に道具の設定 (とタブ「ペン先」) と色。真ん中はキャンバス (上から下まで縦長)。右の列は上から
     // レイヤー (階層 0.4)・インスペクター (0.3)・アセットとコンソールの 1 つのタブの束 (0.3)。2026-12-17 ユーザーの
     // 決定で、前の「下の横長のアセット / コンソール」から変更。前から使っているプロジェクトは覚えた配置のまま
     // (ウィンドウ ▸ 最初の配置に戻す で新しい配置になる)。
@@ -256,7 +262,7 @@ public:
         namespace cp = editor::core_panel;
         editor::dock::Layout l;
         auto left = l.MakeSplit(Axis::Vertical, 0.3f, l.MakeLeaf({kToolsPanel}),
-                                l.MakeSplit(Axis::Vertical, 0.45f, l.MakeLeaf({kSettingsPanel}), l.MakeLeaf({kColorPanel})));
+                                l.MakeSplit(Axis::Vertical, 0.45f, l.MakeLeaf({kSettingsPanel, kBrushesPanel}), l.MakeLeaf({kColorPanel})));
         auto right = l.MakeSplit(Axis::Vertical, 0.4f, l.MakeLeaf({cp::kHierarchy}),
                                  l.MakeSplit(Axis::Vertical, 0.5f, l.MakeLeaf({cp::kInspector}), l.MakeLeaf({cp::kAssets, cp::kConsole})));
         l.main = l.MakeSplit(Axis::Horizontal, 0.17f, std::move(left),
@@ -315,6 +321,10 @@ public:
         reflect::Load(reflect::TypeOf<PictureExportSettings>(), &export_, view.Get("export"), &exportUnknowns_);
         view_.flipH = view.Get("flipH").AsBool();
         view_.flipV = view.Get("flipV").AsBool();
+        if (const json::Value* folded = view.Find("foldedSettings"); folded && folded->IsArray()) {
+            foldedSettings_.clear();
+            for (const json::Value& id : folded->Items()) foldedSettings_.insert(id.AsString());
+        }
     }
 
     json::Value SaveView() const override {
@@ -323,6 +333,9 @@ public:
         v.Set("export", reflect::Save(reflect::TypeOf<PictureExportSettings>(), &export_, &exportUnknowns_));
         v.Set("flipH", view_.flipH);
         v.Set("flipV", view_.flipV);
+        json::Value folded = json::Value::MakeArray();
+        for (const std::string& id : foldedSettings_) folded.Push(id);
+        v.Set("foldedSettings", std::move(folded));
         return v;
     }
 
@@ -1171,16 +1184,80 @@ private:
     }
 
     // ---- 色 -------------------------------------------------------------------------------
-    void SwapColors() { std::swap(tools_.color, tools_.subColor); }
+    void SwapColors() {
+        std::swap(tools_.color, tools_.subColor);
+        tools_.transparent = false;
+    }
 
-    // 色を選ぶ部品の HSV を、今の色に合わせる (灰色・黒にしても色相・彩度を忘れない)。
-    void SyncHsv() {
-        const paint::Hsv h = paint::RgbToHsv(tools_.color.r, tools_.color.g, tools_.color.b);
-        if (h.s > 0 && h.v > 0) hue_ = h.h;
-        if (h.v > 0) sat_ = h.s;
-        val_ = h.v;
-        alpha_ = tools_.color.a;
-        shownColor_ = tools_.color;
+    // 色を選ぶ部品が持つ HSV と # の欄 (描く色・もう 1 つの色で 1 つずつ)。
+    struct ColorEdit {
+        float h = 0, s = 0, v = 0, a = 1;
+        Color shown{-1, -1, -1, -1};  // (この部品が見せている色: 違えば HSV を合わせ直す)
+        std::string hex;
+    };
+
+    // 色を選ぶ部品 (四角と帯・その下に見本と # の欄) を `r` に描く。「色」のパネルと、道具の列の小窓が使う。色が変わったら true。
+    static constexpr float kPickerRow = 26;
+    bool DrawColorEdit(ui::Context& c, std::string_view id, const Rect& r, ColorEdit& e, Color& color) {
+        if (!(color == e.shown)) {
+            // HSV を今の色に合わせる (灰色・黒にしても色相・彩度を忘れない)。
+            const paint::Hsv h = paint::RgbToHsv(color.r, color.g, color.b);
+            if (h.s > 0 && h.v > 0) e.h = h.h;
+            if (h.v > 0) e.s = h.s;
+            e.v = h.v;
+            e.a = color.a;
+            e.shown = color;
+        }
+        bool changed = false;
+        c.PushId(id);
+        const float side = std::clamp(std::min(r.w - 48, r.h - kPickerRow - 8), 40.f, 400.f);
+        const Rect picker{r.x, r.y, side + 48, side};
+        if (w::ColorPicker(c, "picker", picker, e.h, e.s, e.v, e.a)) {
+            float cr = 0, cg = 0, cb = 0;
+            paint::HsvToRgb({e.h, e.s, e.v}, cr, cg, cb);
+            color = {cr, cg, cb, e.a};
+            e.shown = color;
+            changed = true;
+        }
+        const float y = picker.Bottom() + 8;
+        w::DrawAlphaSwatch(c, {r.x, y, kPickerRow, kPickerRow}, color);
+        const Rect field{r.x + kPickerRow + 8, y, std::min(130.f, std::max(60.f, r.w - kPickerRow - 8)), kPickerRow};
+        if (c.Focused() != c.MakeId("hex")) e.hex = HexOf(color);
+        if (w::TextField(c, "hex", field, e.hex, L"#RRGGBBAA")) {
+            if (const auto col = ParseHex(e.hex)) {
+                changed |= !(*col == color);
+                color = *col;
+            }
+        }
+        c.PopId();
+        return changed;
+    }
+
+    // 道具の列の色を押したときの小窓 (外を押すか Esc で閉じる)。
+    void DrawColorPopup(ui::Context& c) {
+        if (!colorPopup_.open) return;
+        const ui::Input& in = c.In();
+        constexpr float kPad = 10, kSide = 200;
+        const float bw = kSide + 48 + 2 * kPad, bh = kSide + 8 + kPickerRow + 2 * kPad;
+        const Rect vp = c.Viewport();
+        const Rect box{std::clamp(colorPopup_.x, vp.x + 4, std::max(vp.x + 4, vp.Right() - bw - 4)),
+                       std::clamp(colorPopup_.y, vp.y + 4, std::max(vp.y + 4, vp.Bottom() - bh - 4)), bw, bh};
+        const bool fresh = std::exchange(colorPopup_.fresh, false);
+        if ((!fresh && (in.pressed[0] || in.pressed[1]) && !box.Contains(in.mouseX, in.mouseY)) || c.KeyPressed(ui::Key::Escape)) {
+            colorPopup_.open = false;
+            c.ClearFocus();
+            c.RequestRedraw();
+            return;
+        }
+        c.BeginPopup();
+        w::DrawSurface(c, box, w::Surface::Popup, 6.f);
+        if (colorPopupSub_) {
+            DrawColorEdit(c, "illust.pickSub", box.Inset(kPad, kPad, kPad, kPad), subEdit_, tools_.subColor);
+        } else if (DrawColorEdit(c, "illust.pickMain", box.Inset(kPad, kPad, kPad, kPad), mainEdit_, tools_.color)) {
+            tools_.transparent = false;
+        }
+        c.EndPopup();
+        c.BlockInputUnder(box);  // (次のフレーム: 下のボタンやキャンバスはこの上のクリックを受けない)
     }
 
     void PickColor(Pt p) {
@@ -1194,6 +1271,7 @@ private:
             return;
         }
         tools_.color = FromRgba8(px);
+        tools_.transparent = false;
     }
 
     // ---- 合成と表示 ---------------------------------------------------------------------------
@@ -1890,8 +1968,12 @@ private:
         const GradientSet* set = gs.set >= 0 && static_cast<size_t>(gs.set) < sets.size() ? &sets[static_cast<size_t>(gs.set)] : nullptr;
         paint::Gradient g;
         g.shape = gs.shape == GradientKind::Radial ? paint::GradientShape::Radial : paint::GradientShape::Linear;
-        g.stops = GradientStops(gs.colors, tools_.color, tools_.subColor, set);
+        g.stops = GradientStops(gs.colors, GradientFrom(), tools_.subColor, set);
         return g;
+    }
+    // グラデーションの始めの色。「透明」で描いているとき、描く色 → もう 1 つの色 は 透明 → もう 1 つの色 になる。
+    Color GradientFrom() const {
+        return tools_.transparent && tools_.gradient.colors == GradientColors::ToSub ? tools_.subColor.Alpha(0) : tools_.color;
     }
 
     void BeginGradient(ui::Context& c, Layer& layer, Pt p) {
@@ -1990,14 +2072,18 @@ private:
 
     void BeginPaint(ui::Context& c, Layer& layer, Pt p) {
         const auto& pen = c.In().pen;
-        const bool erase = tools_.tool == Tool::Eraser || (!pen.empty() && pen.back().eraser);  // (ペンの後ろの消しゴム)
-        const Brush& b = CurrentBrush(Store().s, erase);
+        const bool eraser = tools_.tool == Tool::Eraser || (!pen.empty() && pen.back().eraser);  // (ペンの後ろの消しゴム)
+        const Brush& b = CurrentBrush(Store().s, eraser);
+        // 「透明」で描く: ペンの筆のまま消す (色を使わない 指先・ぼかす・色を混ぜる は、そのまま混ぜる)。
+        const bool clear = !eraser && tools_.transparent && (b.kind == BrushKind::Paint || b.kind == BrushKind::LassoFill);
+        const bool erase = eraser || clear;
         // 筆 (BrushStroke.h): 紐の長さは画面のピクセル。かすれの筋の並びは線ごとに変える。
         stroke_.Begin(b, painter_, layer.pixels.get(), PaintFor(layer, b.opacity, erase), 1.f / std::max(view_.zoom, 1e-3f), ++strokeSeed_,
                       ScatterImageFor(b));
         drag_ = Drag::Paint;
         dragLayer_ = layer.id;
         dragErase_ = erase;
+        dragClear_ = clear;
         hasSample_ = false;
         speed_ = 0;
         holdAt_ = c.Time();
@@ -2030,7 +2116,7 @@ private:
         const bool lasso = stroke_.Lasso();
         stroke_.Finish();
         MarkDirty(painter_.TakeDirty());
-        PushPixels(dragLayer_, painter_.End(), dragErase_ ? (lasso ? "囲んで消す" : "消しゴムで消す") : (lasso ? "囲んで塗る" : "ペンで描く"));
+        PushPixels(dragLayer_, painter_.End(), dragClear_ ? "透明で描く" : dragErase_ ? (lasso ? "囲んで消す" : "消しゴムで消す") : (lasso ? "囲んで塗る" : "ペンで描く"));
         drag_ = Drag::None;
     }
 
@@ -2050,11 +2136,11 @@ private:
         paint::IRect bounds;
         const std::vector<uint8_t> mask = paint::FloodMask(*ref, x, y, fs.tolerance, fs.expand, &bounds);
         if (bounds.Empty()) return;
-        if (fs.tone && layer.info.tone.kind == ToneKind::None) {
+        if (fs.tone && layer.info.tone.kind == ToneKind::None && !tools_.transparent) {
             InsertToneLayer(MakeToneLayer(fs.toneKind, fs.toneDensity), &mask, bounds, fs.opacity, "トーンで塗る");
             return;
         }
-        paint::MaskedPaint::Paint paint = PaintFor(layer, fs.opacity, false);
+        paint::MaskedPaint::Paint paint = PaintFor(layer, fs.opacity, tools_.transparent);
         if (fs.tone) paint.color = {0, 0, 0, 255};  // (トーンのレイヤーには黒で塗る = 欄の濃さの網点)
         painter_.Begin(layer.pixels.get(), paint);
         painter_.CoverMask(mask, bounds);
@@ -2064,7 +2150,7 @@ private:
 
     void BeginShape(Layer& layer, Pt p, Drag kind, bool shift) {
         const int opacity = kind == Drag::Line ? tools_.line.opacity : tools_.shape.opacity;
-        painter_.Begin(layer.pixels.get(), PaintFor(layer, opacity, false));
+        painter_.Begin(layer.pixels.get(), PaintFor(layer, opacity, tools_.transparent));
         drag_ = kind;
         dragLayer_ = layer.id;
         dragStart_ = dragEnd_ = p;
@@ -2289,6 +2375,7 @@ private:
             if (c.KeyPressed(key)) tools_.tool = tool;
         }
         if (c.KeyPressed(ui::Key::X)) SwapColors();
+        if (c.KeyPressed(ui::Key::C)) tools_.transparent = !tools_.transparent;
         if (c.KeyPressed(ui::Key::BracketLeft)) ResizeBrush(false);
         if (c.KeyPressed(ui::Key::BracketRight)) ResizeBrush(true);
     }
@@ -2534,7 +2621,7 @@ private:
             ZoomAt(in.mouseX, in.mouseY, std::pow(1.25f, in.wheel));
             c.RequestRedraw();
         }
-        if (!hovered || drag_ != Drag::None) return;
+        if (!hovered || drag_ != Drag::None || colorPopup_.open || brushMenu_.open || gradSetMenu_.open) return;  // (小窓やメニューを閉じるクリックでは描かない)
         // キャンバスを押した: 文字の欄からキーを離す (# の欄・道具の設定の数のあと、Ctrl+Z が絵の Undo に届くように。
         // 欄は、離れたときに打った値を入れる)
         if (c.MousePressed(ui::Mouse::Left) || c.MousePressed(ui::Mouse::Middle)) c.ClearFocus();
@@ -2621,16 +2708,35 @@ private:
             bottom = sq.Bottom();
             ++i;
         }
-        // 描く色 (手前) と、もう 1 つの色 (後ろ)。後ろのをクリック = 入れ替える (X)
-        constexpr float kSw = 26;
-        const Rect sub{r.x + kPad + 12, bottom + 12 + 12, kSw, kSw};
-        const Rect main{r.x + kPad, bottom + 12, kSw, kSw};
-        w::DrawAlphaSwatch(c, sub, tools_.subColor);
-        w::DrawAlphaSwatch(c, main, tools_.color);
-        const Rect subHit{main.Right(), sub.y, sub.Right() - main.Right(), sub.h};
-        const auto b = c.ButtonBehavior(c.MakeId("illust.subcolor"), subHit);
-        if (b.clicked) SwapColors();
-        if (b.hovered) w::Tooltip(c, Tr(L"もう 1 つの色 (クリックか X で入れ替える)"));
+        // 色: 描く色・入れ替え・もう 1 つの色・透明 (狭ければ折り返す)。色を押すと選ぶ小窓が開く。使っている色にアクセントの縁。
+        const float left = r.x + kPad;
+        float x = left, y = bottom + 12;
+        auto place = [&](float gap) {
+            if (x > left && x + gap + kSq > r.Right() - kPad) {
+                x = left;
+                y += kSq + kGap;
+            } else if (x > left) {
+                x += gap;
+            }
+            const Rect at{x, y, kSq, kSq};
+            x += kSq;
+            return at;
+        };
+        auto openPicker = [&](const Rect& at, bool sub) {
+            colorPopup_.OpenAt(at.x, at.Bottom() + 4);
+            colorPopupSub_ = sub;
+        };
+        const Rect mainAt = place(0), swapAt = place(kGap), subAt = place(kGap), clearAt = place(kGap * 3);
+        if (w::SwatchButton(c, "illust.color.main", mainAt, tools_.color, !tools_.transparent, Tr(L"描く色")).clicked) {
+            if (!tools_.transparent) openPicker(mainAt, false);
+            tools_.transparent = false;  // (透明で描いていたら、まず色に戻る)
+        }
+        if (w::ToolSquare(c, "illust.color.swap", swapAt, w::Icon::Swap, false, Tr(L"色を入れ替える (X)")).clicked) SwapColors();
+        if (w::SwatchButton(c, "illust.color.sub", subAt, tools_.subColor, false, Tr(L"もう 1 つの色")).clicked) openPicker(subAt, true);
+        if (w::SwatchButton(c, "illust.color.clear", clearAt, Color{0, 0, 0, 0}, tools_.transparent, Tr(L"透明 (C)")).clicked) {
+            tools_.transparent = !tools_.transparent;
+        }
+        if (colorPopup_.open) c.AddOverlay([this, &c] { DrawColorPopup(c); });
     }
 
     // 図形の形を選ぶ絵のボタン (7 つ。形は 0..1 の線: core/paint の外形と同じ式)。幅に入らなければ折り返す。
@@ -2701,7 +2807,10 @@ private:
                     m.checked = static_cast<int>(i) == gs.set;
                     items.push_back(std::move(m));
                 }
-                if (const int chosen = w::MenuPopup(c, gradSetMenu_, items, row.w); chosen >= 0) gs.set = chosen;
+                // (パネルの縁で切れないように、最後に重ねて描く)
+                c.AddOverlay([this, &c, items = std::move(items), width = row.w] {
+                    if (const int chosen = w::MenuPopup(c, gradSetMenu_, items, width); chosen >= 0) tools_.gradient.set = chosen;
+                });
             }
             ui::TakeTop(r, 6);
         }
@@ -2709,7 +2818,7 @@ private:
         const std::wstring make = Tr(L"今の 2 色からセットを作る"), edit = Tr(L"セットを直す…");
         float x = buttons.x;
         if (w::Button(c, "illust.grad.make", {x, buttons.y, w::ButtonWidth(c, make), buttons.h}, make)) {
-            GradientSet s = GradientSetFromColors(tools_.color, tools_.subColor);
+            GradientSet s = GradientSetFromColors(GradientFrom(), tools_.subColor);
             s.name = TrU8("セット") + " " + std::to_string(sets.size() + 1);
             sets.push_back(std::move(s));
             gs.set = static_cast<int>(sets.size()) - 1;
@@ -2723,56 +2832,108 @@ private:
     }
 
     // ---- パネル: 道具の設定 ---------------------------------------------------------------------
+    // 欄は組に分け、見出しを押すとたたむ (たたんだ組は見え方として残す: foldedSettings_)。ペン先を選ぶのはタブ「ペン先」。
+    struct SettingsGroups {
+        std::vector<inspector::Block> blocks;
+        std::vector<std::string> ids;  // blocks と同じ順 (たたんだ組を覚える名前)
+        inspector::Block& Add(std::string id, std::wstring title, const reflect::TypeDesc& type, void* object, std::vector<std::string> fields = {}) {
+            inspector::Block b;
+            b.type = &type;
+            b.object = object;
+            b.title = std::move(title);
+            b.fields = std::move(fields);
+            blocks.push_back(std::move(b));
+            ids.push_back(std::move(id));
+            return blocks.back();
+        }
+        void Note(std::wstring text) {
+            inspector::Block b;
+            b.note = std::move(text);
+            blocks.push_back(std::move(b));
+            ids.emplace_back();
+        }
+    };
+
+    void BrushGroups(SettingsGroups& g, Brush& b, bool eraser) {
+        const bool line = b.kind != BrushKind::LassoFill, paints = b.kind == BrushKind::Paint;
+        g.Add("basic", Tr(L"基本"), reflect::TypeOf<Brush>(), &b, {"name", "kind", "size", "opacity", "density", "buildUp"});
+        if (line) g.Add("tip", Tr(L"筆先"), reflect::TypeOf<Brush>(), &b, {"tip", "angle", "roundness", "hardness", "dry", "spacing"});
+        if (line) {
+            // (筆圧のカーブはイラストの設定に: 全部の筆に共通)
+            inspector::Block& p = g.Add("pressure", Tr(L"筆圧"), reflect::TypeOf<ToolPressure>(), &b.pressure);
+            p.customHeight = [](ui::Context&, float) { return 34.f; };
+            p.customDraw = [this](ui::Context& c, const Rect& r) {
+                const std::wstring label = Tr(L"筆圧のカーブ…");
+                if (w::Button(c, "illust.prefs", {r.x, r.y + 2, w::ButtonWidth(c, label), 28}, label)) OpenPrefsWindow(0);
+            };
+        }
+        if (paints) g.Add("texture", Tr(L"質感"), reflect::TypeOf<BrushTexture>(), &b.texture);
+        if (paints && !eraser) g.Add("mix", Tr(L"色の混ざり"), reflect::TypeOf<BrushMix>(), &b.mix);  // (消しゴムは混ぜない)
+        if (paints) {
+            inspector::Block& s = g.Add("scatter", Tr(L"散布"), reflect::TypeOf<BrushScatter>(), &b.scatter);
+            if (b.scatter.shape == ScatterShape::Image) {
+                // 散布の形が「画像」の筆: 形の画像を読む (と、今の画像の名前)。
+                s.customHeight = [](ui::Context&, float) { return 34.f; };
+                s.customDraw = [this, &b, eraser](ui::Context& c, const Rect& r) {
+                    const std::wstring pick = Tr(L"形の画像を読む…");
+                    const Rect pr{r.x, r.y + 2, w::ButtonWidth(c, pick), 28};
+                    if (w::Button(c, "illust.brush.scatterImage", pr, pick)) {
+                        host_.PickFile(Tr(L"散布の形の画像"), Tr(L"画像 (.png・.jpg・.bmp・.gif)"), L"*.png;*.jpg;*.jpeg;*.bmp;*.gif",
+                                       host_.GetProject().AssetsDir(), [this, eraser](fs::path f) { LoadScatterImage(f, eraser); });
+                    }
+                    const std::wstring now = b.scatter.image.empty() ? Tr(L"(画像がありません)") : Utf8ToWide(b.scatter.imageName);
+                    c.P().Text({pr.Right() + 8, r.y, std::max(0.f, r.Right() - pr.Right() - 8), 32}, now,
+                               ui::TextStyle{theme::FontSize, false, ui::HAlign::Left, ui::VAlign::Center, false, true, theme::TextDim});
+                };
+            }
+        }
+        g.Add("correction", Tr(L"線の補正"), reflect::TypeOf<LineCorrection>(), &b.correction);
+    }
+
     void DrawSettings(ui::Context& c, const Rect& r) {
-        inspector::Block b;
+        SettingsGroups g;
+        const bool brush = tools_.tool == Tool::Pen || tools_.tool == Tool::Eraser;
         switch (tools_.tool) {
             case Tool::Pen:
-            case Tool::Eraser: b.type = &reflect::TypeOf<Brush>(), b.object = &CurrentBrush(Store().s, tools_.tool == Tool::Eraser); break;
-            case Tool::Fill: b.type = &reflect::TypeOf<FillSettings>(), b.object = &tools_.fill; break;
-            case Tool::Shape: b.type = &reflect::TypeOf<ShapeSettings>(), b.object = &tools_.shape; break;
-            case Tool::Line: b.type = &reflect::TypeOf<LineSettings>(), b.object = &tools_.line; break;
-            case Tool::Gradient: b.type = &reflect::TypeOf<GradientSettings>(), b.object = &tools_.gradient; break;
-            case Tool::Select: b.type = &reflect::TypeOf<SelectSettings>(), b.object = &tools_.select; break;
-            case Tool::Transform:
-                b.note = Tr(L"範囲の中身 (選んでいなければレイヤーの描いてある所) を動かします。枠の中をドラッグで動かす・角と辺のつまみで大きさ (Shift で縦横の比を保つ)・枠の外をドラッグで回す (Shift で 15 度ごと)。Enter で決定、Esc でやめる。");
+            case Tool::Eraser: BrushGroups(g, CurrentBrush(Store().s, tools_.tool == Tool::Eraser), tools_.tool == Tool::Eraser); break;
+            case Tool::Fill:
+                g.Add("fill", Tr(L"塗りつぶし"), reflect::TypeOf<FillSettings>(), &tools_.fill, {"reference", "tolerance", "expand", "opacity"});
+                g.Add("fillTone", Tr(L"トーン"), reflect::TypeOf<FillSettings>(), &tools_.fill, {"tone", "toneKind", "toneDensity"});
                 break;
-            case Tool::Hand: b.note = Tr(L"ドラッグで表示を動かします。ホイールで拡大・縮小 (どの道具でも、中ボタンか Space を押しながらドラッグで動かせます)。"); break;
+            case Tool::Shape: g.Add("shape", {}, reflect::TypeOf<ShapeSettings>(), &tools_.shape); break;
+            case Tool::Line: g.Add("line", {}, reflect::TypeOf<LineSettings>(), &tools_.line); break;
+            case Tool::Gradient: g.Add("gradient", {}, reflect::TypeOf<GradientSettings>(), &tools_.gradient); break;
+            case Tool::Select: g.Add("select", {}, reflect::TypeOf<SelectSettings>(), &tools_.select); break;
+            case Tool::Transform:
+                g.Note(Tr(L"範囲の中身 (選んでいなければレイヤーの描いてある所) を動かします。枠の中をドラッグで動かす・角と辺のつまみで大きさ (Shift で縦横の比を保つ)・枠の外をドラッグで回す (Shift で 15 度ごと)。Enter で決定、Esc でやめる。"));
+                break;
+            case Tool::Hand: g.Note(Tr(L"ドラッグで表示を動かします。ホイールで拡大・縮小 (どの道具でも、中ボタンか Space を押しながらドラッグで動かせます)。")); break;
         }
         const size_t slot = static_cast<size_t>(tools_.tool);
         Rect area = r.Inset(4, 4, 4, 0);
         if (tools_.tool == Tool::Shape) DrawShapeKinds(c, ui::TakeTop(area, ShapeKindsHeight(area.w)));
         if (tools_.tool == Tool::Gradient) DrawGradientChoice(c, ui::TakeBottom(area, tools_.gradient.colors == GradientColors::Set ? 132.f : 74.f));
-        const bool brush = tools_.tool == Tool::Pen || tools_.tool == Tool::Eraser;
-        if (brush) {
-            // 筆の一覧 (筆ごとの欄は下のインスペクター)。筆圧のカーブはイラストの設定に (全部の筆に共通)。
-            const bool eraser = tools_.tool == Tool::Eraser;
-            DrawBrushList(c, area, eraser);
-            const Rect bar = ui::TakeBottom(area, 36);
-            const std::wstring label = Tr(L"筆圧のカーブ…"), ops = Tr(L"筆の操作…");
-            const Rect opsRect{bar.x + 4, bar.y + 4, w::ButtonWidth(c, ops), 28};
-            if (w::Button(c, "illust.brush.ops", opsRect, ops)) {
-                OpenBrushMenu(opsRect.x, opsRect.Bottom() + 2, eraser, eraser ? Store().s.eraserBrush : Store().s.penBrush);
+        inspector::State& state = settingsInspectors_[slot % settingsInspectors_.size()];
+        for (size_t i = 0; i < g.blocks.size(); ++i) {
+            if (foldedSettings_.contains(g.ids[i])) {
+                state.folded.insert(g.blocks[i].title);
+            } else {
+                state.folded.erase(g.blocks[i].title);
             }
-            if (w::Button(c, "illust.prefs", {opsRect.Right() + 6, bar.y + 4, w::ButtonWidth(c, label), 28}, label)) OpenPrefsWindow(0);
-            // 散布の形が「画像」の筆: 形の画像を読む (と、今の画像の名前)。
-            const Brush& cur = CurrentBrush(Store().s, eraser);
-            if (cur.kind == BrushKind::Paint && cur.scatter.shape == ScatterShape::Image) {
-                const Rect row = ui::TakeBottom(area, 34);
-                const std::wstring pick = Tr(L"形の画像を読む…");
-                const Rect pr{row.x + 4, row.y + 3, w::ButtonWidth(c, pick), 28};
-                if (w::Button(c, "illust.brush.scatterImage", pr, pick)) {
-                    host_.PickFile(Tr(L"散布の形の画像"), Tr(L"画像 (.png・.jpg・.bmp・.gif)"), L"*.png;*.jpg;*.jpeg;*.bmp;*.gif", host_.GetProject().AssetsDir(),
-                                   [this, eraser](fs::path f) { LoadScatterImage(f, eraser); });
-                }
-                const std::wstring now = cur.scatter.image.empty() ? Tr(L"(画像がありません)") : Utf8ToWide(cur.scatter.imageName);
-                c.P().Text({pr.Right() + 8, row.y, std::max(0.f, row.Right() - pr.Right() - 12), row.h}, now,
-                           ui::TextStyle{theme::FontSize, false, ui::HAlign::Left, ui::VAlign::Center, false, true, theme::TextDim});
-            }
-            DrawBrushMenu(c);
         }
-        if (const auto edit = inspector::Draw(c, settingsInspectors_[slot % settingsInspectors_.size()], area, std::span(&b, 1)); edit && b.type) {
+        const auto edit = inspector::Draw(c, state, area, g.blocks);
+        for (size_t i = 0; i < g.blocks.size(); ++i) {
+            if (g.ids[i].empty() || g.blocks[i].title.empty()) continue;
+            if (state.folded.contains(g.blocks[i].title)) {
+                foldedSettings_.insert(g.ids[i]);
+            } else {
+                foldedSettings_.erase(g.ids[i]);
+            }
+        }
+        if (edit && edit->block < g.blocks.size() && g.blocks[edit->block].type) {
             // (道具の設定は見た目の好み・筆はこの PC の設定: どちらも Undo に積まず、プロジェクトのデータにしない。
             // docs/PAINT.md 10 章)
+            const inspector::Block& b = g.blocks[edit->block];
             const reflect::PathTarget pt = reflect::Resolve(*b.type, b.object, nullptr, edit->path);
             if (pt.field) reflect::LoadField(*pt.field, pt.owner, edit->after, nullptr, nullptr);
             if (brush) PrefsChanged();
@@ -2780,15 +2941,28 @@ private:
         }
     }
 
-    // 筆の一覧 (名前と線の見本)。押すと選ぶ。高さは道具の設定の 4 割まで (はみ出す分はスクロール)。
-    void DrawBrushList(ui::Context& c, Rect& area, bool eraser) {
+    // ---- パネル: ペン先 -------------------------------------------------------------------------
+    // 筆の一覧 (消しゴムの間は消しゴムの筆・ほかはペンの筆) と、下に「筆の操作…」。
+    void DrawBrushes(ui::Context& c, const Rect& r) {
+        const bool eraser = tools_.tool == Tool::Eraser;
+        Rect area = r.Inset(4, 4, 4, 0);
+        const Rect bar = ui::TakeBottom(area, 36);
+        const std::wstring ops = Tr(L"筆の操作…");
+        const Rect opsRect{bar.x + 4, bar.y + 4, w::ButtonWidth(c, ops), 28};
+        if (w::Button(c, "illust.brush.ops", opsRect, ops)) {
+            OpenBrushMenu(opsRect.x, opsRect.Bottom() + 2, eraser, eraser ? Store().s.eraserBrush : Store().s.penBrush);
+        }
+        DrawBrushList(c, area, eraser);
+        if (brushMenu_.open) c.AddOverlay([this, &c] { DrawBrushMenu(c); });  // (パネルの縁で切れないように)
+    }
+
+    // 筆の一覧 (名前と線の見本)。押すと選ぶ (ほかの道具の間はペンに替わる)。
+    void DrawBrushList(ui::Context& c, const Rect& view, bool eraser) {
         IllustSettings& st = Store().s;
         std::vector<Brush>& list = eraser ? st.eraserBrushes : st.penBrushes;
         int& chosen = eraser ? st.eraserBrush : st.penBrush;
         constexpr float kRow = 30;
         const float contentH = static_cast<float>(list.size()) * kRow;
-        const Rect view = ui::TakeTop(area, std::min(contentH, std::max(kRow * 3, area.h * 0.4f)));
-        ui::TakeTop(area, 6);
         const char* id = eraser ? "illust.brushes.eraser" : "illust.brushes.pen";
         const float scroll = w::BeginScroll(c, id, view, contentH);
         c.PushClip(view);
@@ -2799,6 +2973,7 @@ private:
             const Rect row{view.x, view.y + static_cast<float>(i) * kRow - scroll, view.w, kRow};
             if (row.Bottom() < view.y || row.y > view.Bottom()) continue;
             const auto press = w::Selectable(c, std::format("{}.{}", id, i), row, static_cast<int>(i) == chosen);
+            if (press.clicked && !eraser) tools_.tool = Tool::Pen;
             if ((press.clicked || press.rightClicked) && chosen != static_cast<int>(i)) {
                 chosen = static_cast<int>(i);
                 PrefsChanged();
@@ -3027,23 +3202,7 @@ private:
 
     // ---- パネル: 色 ---------------------------------------------------------------------------
     void DrawColor(ui::Context& c, const Rect& r) {
-        if (!(tools_.color == shownColor_)) SyncHsv();  // (スポイト・入れ替え・# の欄で変わった)
-        constexpr float kPad = 8, kRow = 26;
-        const float side = std::clamp(std::min(r.w - 2 * kPad - 48, r.h - 2 * kPad - kRow - 8), 40.f, 400.f);
-        const Rect picker{r.x + kPad, r.y + kPad, side + 48, side};
-        if (w::ColorPicker(c, "illust.picker", picker, hue_, sat_, val_, alpha_)) {
-            float cr = 0, cg = 0, cb = 0;
-            paint::HsvToRgb({hue_, sat_, val_}, cr, cg, cb);
-            tools_.color = {cr, cg, cb, alpha_};
-            shownColor_ = tools_.color;
-        }
-        const float y = picker.Bottom() + 8;
-        w::DrawAlphaSwatch(c, {r.x + kPad, y, kRow, kRow}, tools_.color);
-        const Rect field{r.x + kPad + kRow + 8, y, std::min(130.f, std::max(60.f, r.w - 2 * kPad - kRow - 8)), kRow};
-        if (c.Focused() != c.MakeId("illust.hex")) hexText_ = HexOf(tools_.color);
-        if (w::TextField(c, "illust.hex", field, hexText_, L"#RRGGBBAA")) {
-            if (const auto col = ParseHex(hexText_)) tools_.color = *col;
-        }
+        if (DrawColorEdit(c, "illust.color", r.Inset(8, 8, 8, 8), colorEdit_, tools_.color)) tools_.transparent = false;
     }
 
     editor::SoftwareHost& host_;
@@ -3121,15 +3280,18 @@ private:
     std::optional<GradientEdit> grad_;  // 確定する前のグラデーション
     int gradHandle_ = 1;                // 動かしているつまみ (0: 始め / 1: 終わり)
     w::Popup gradSetMenu_;              // 保存したセットの一覧
-    float hue_ = 0, sat_ = 0, val_ = 0, alpha_ = 1;
-    Color shownColor_{-1, -1, -1, -1};  // (色を選ぶ部品が見せている色: 違えば HSV を合わせ直す)
-    std::string hexText_;
+    ColorEdit colorEdit_;           // 「色」のパネル
+    ColorEdit mainEdit_, subEdit_;  // 道具の列の小窓 (描く色・もう 1 つの色)
+    w::Popup colorPopup_;
+    bool colorPopupSub_ = false;    // もう 1 つの色を選んでいる
+    std::set<std::string> foldedSettings_{"texture", "mix", "scatter"};  // 道具の設定の、たたんだ組 (SaveView)
 
     // 描いている間
     Drag drag_ = Drag::None;
     int dragButton_ = 0;
     uint64_t dragLayer_ = 0;
     bool dragErase_ = false;
+    bool dragClear_ = false;  // 「透明」で描いている (dragErase_ も true)
     Pt dragStart_, dragEnd_;
     paint::MaskedPaint painter_;
     BrushStroke stroke_;

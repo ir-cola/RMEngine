@@ -19,5 +19,8 @@ What changed in each version.
 ## Options
 Color theme, language (Japanese / English), auto-save interval, checking the engine files (repairs broken plugins) and more.
 
+- **Automatic updates**: work once there is a way to distribute the editor. Plugins are updated in the Plugins page
+- **Default folder for new projects**: the folder "New project" starts with. You can pick another one with "Browse…" when you create a project
+
 ## Help
 Opens this help in its own window.

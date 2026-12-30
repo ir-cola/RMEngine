@@ -1061,9 +1061,7 @@ private:
             state_.soft = std::clamp(soft, 0.f, 100.f);
         }
         w::DrawSwatch(c, {r.x, y + 3, 16, 16}, theme::MapRain(amount / 100.f));
-        Note(c, {r.x + 24, y, r.w - 24, 132},
-             Tr(L"雨雲を描いた所だけ、この濃さで降ります (シーン全体の降水量が 0 でも)。目盛りは降水量と同じです。ペンで囲んだ形と筆の円は、真ん中がこの濃さで、縁に向かってだんだん弱くなります (ぼかし: 縁から真ん中までのうち、弱くなる幅。0 % で縁まで同じ濃さ)。重ねて塗った所は濃いほうです (薄くするときは消しゴム)。雨か雪かはその場所の気温で決まり、空もその上だけ厚い雲になります。"));
-        return y + 138;
+        return y + 26;
     }
 
     // 気候の層: 気候の種類の一覧と ＋ / 消す (選んだ形があれば、種類を選ぶとその形の種類が変わる)。下の y を返す。
@@ -1327,10 +1325,10 @@ private:
         if (r.Bottom() - y < 60) return;
         Label(c, {r.x, y, r.w, kRow}, Tr(L"シーン全体の天気"), true);
         y += kRow;
-        Note(c, {r.x, y, r.w, 58},
-             host.playing ? Tr(L"Play 中は変えられません (■ で止めてから)")
-                          : Tr(L"インスペクターのシーンと同じものです。地図に描いていない所全部に効きます。シーン全体に雨や雪を降らせるときは「降水量」を上げます (雨か雪かはその場所の気温)。"));
-        y += 62;
+        if (host.playing) {
+            Note(c, {r.x, y, r.w, 20}, Tr(L"Play 中は変えられません (■ で止めてから)"));
+            y += 24;
+        }
         std::vector<inspector::Block> blocks;
         std::vector<const reflect::TypeDesc*> types;
         for (const auto& p : host.host.Registry().Contributions<ClimatePageInfo>(kClimatePagePoint)) {

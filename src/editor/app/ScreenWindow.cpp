@@ -619,7 +619,7 @@ LRESULT ScreenWindow::OnMessage(HWND h, UINT m, WPARAM wp, LPARAM lp, bool& hand
             MouseMoved(lp);
             UpdateModifiers();
             AddMouseSample();
-            if (!trackingMouse_) {
+            if (!trackingMouse_ && !HiddenForBench()) {  // (見えない窓では「出ていった」がすぐ届いてしまう)
                 TRACKMOUSEEVENT tme{sizeof(tme), TME_LEAVE, h, 0};
                 TrackMouseEvent(&tme);
                 trackingMouse_ = true;

@@ -82,7 +82,6 @@
   "図形 (U)": "Shape (U)",
   "直線 (L)": "Line (L)",
   "手のひら (H)": "Hand (H)",
-  "もう 1 つの色 (クリックか X で入れ替える)": "Second color (click or press X to swap)",
   "ドラッグで表示を動かします。ホイールで拡大・縮小 (どの道具でも、中ボタンか Space を押しながらドラッグで動かせます)。": "Drag to move the view. Wheel to zoom (with any tool you can also move the view by dragging with the middle button or with Space held).",
   "イラスト": "Illustration",
   "絵を描くプロジェクト。レイヤー・ペンタブの筆圧・PNG の書き出しが使えます。": "A project for drawing pictures, with layers, pen tablet pressure and PNG export.",
@@ -412,5 +411,11 @@
   "新しく作るトーンのレイヤーの模様 (後からレイヤーのインスペクターで変えられます)": "Pattern of the new tone layer (you can change it later in the layer inspector)",
   "トーンの濃さ": "Tone density",
   "新しく作るトーンのレイヤーの濃さ (%)": "Density of the new tone layer (%)",
-  "レイヤー {} 枚": "{} layers"
+  "レイヤー {} 枚": "{} layers",
+  "ペン先": "Pen Tips",
+  "基本": "Basic",
+  "筆先": "Tip",
+  "色を入れ替える (X)": "Swap colors (X)",
+  "透明 (C)": "Transparent (C)",
+  "透明で描く": "Draw with transparent"
 }

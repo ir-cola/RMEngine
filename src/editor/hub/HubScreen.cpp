@@ -1125,10 +1125,6 @@ void HubScreen::DrawOptions(ui::Context& c, Rect area) {
         w::Separator(c, area.x, y - 4, area.w);
         y += 6;
     };
-    auto note = [&](std::wstring_view text) {
-        w::PlateText(c, {area.x, y, area.w, 20}, text, Style(12, theme::TextFaint));
-        y += 26;
-    };
     // ディスク上の場所と、あればエクスプローラーで見せるボタン。
     auto place = [&](std::string_view id, std::wstring_view label, const fs::path& path) {
         const Rect row{area.x, y, area.w, 36};
@@ -1191,8 +1187,7 @@ void HubScreen::DrawOptions(ui::Context& c, Rect area) {
         log::Info("オプションを変えました: {}", change.Label());
     }
     y += box.h;
-    note(Tr(L"自動アップデートは、エディターを配布する仕組みができたら効きます。プラグインの更新は「プラグイン」のページで行います。"));
-    y += 14;
+    y += 20;
 
     section(Tr(L"エディターの整合性"));
     w::PlateText(c, {area.x, y, area.w - buttonW - 16, 36}, Tr(L"エンジンのファイルが欠けていないか・壊れていないかを調べます。入れたプラグインが古い・壊れているときは直せます。"),
@@ -1202,7 +1197,6 @@ void HubScreen::DrawOptions(ui::Context& c, Rect area) {
 
     section(Tr(L"新しいプロジェクト"));
     place("opt.projects", Tr(L"既定の保存先"), paths::DefaultProjects());
-    note(Tr(L"「新規作成」で最初から入っている場所です。作るときに「参照…」でほかの場所にもできます。"));
     y += 14;
 
     section(Tr(L"エンジンのファイル"));

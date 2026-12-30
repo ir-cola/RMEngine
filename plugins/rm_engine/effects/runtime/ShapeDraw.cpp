@@ -23,6 +23,8 @@ cbuffer ShapeCB : register(b0) {
     uint Shape;      // 板の形 (BoardShape の番号)
     uint HasImage;
     float Softness;  // 輪の縁のぼかし
+    uint First;      // この形の最初の頂点 (Direct3D 11 の SV_VertexID は、Draw の始まりの番号を含まない)
+    uint3 ShapePad;
 };
 
 struct ShapeVertex {
@@ -42,7 +44,7 @@ struct ShapeOut {
 };
 
 ShapeOut ShapeVS(uint vertex : SV_VertexID) {
-    ShapeVertex v = ShapeVertices[vertex];
+    ShapeVertex v = ShapeVertices[First + vertex];
     ShapeOut o;
     o.position = mul(ShapeViewProj, float4(v.position, 1));
     o.uv = v.uv;
@@ -95,8 +97,10 @@ struct ShapeConstants {
     uint32_t shape;
     uint32_t hasImage;
     float softness;
+    uint32_t first;
+    uint32_t pad[3];
 };
-static_assert(sizeof(ShapeConstants) == 80);
+static_assert(sizeof(ShapeConstants) == 96);
 
 bool Compile(const char* entry, const char* target, ComPtr<ID3DBlob>& code, std::string& error) {
     ComPtr<ID3DBlob> errors;
@@ -248,10 +252,11 @@ void ShapeRenderer::Draw(ID3D11DeviceContext* ctx, std::span<const ShapeState> s
         k.shape = static_cast<uint32_t>(s.shape);
         k.hasImage = image ? 1u : 0u;
         k.softness = s.softness;
+        k.first = static_cast<uint32_t>(ranges[i].first);
         ctx->UpdateSubresource(g.cb.Get(), 0, nullptr, &k, 0, 0);
         ctx->PSSetShaderResources(1, 1, &image);
         ctx->OMSetBlendState(s.blend == ShapeBlend::Add ? g.add.Get() : g.alpha.Get(), factor, 0xFFFFFFFF);
-        ctx->Draw(static_cast<UINT>(ranges[i].count), static_cast<UINT>(ranges[i].first));
+        ctx->Draw(static_cast<UINT>(ranges[i].count), 0);
     }
     ID3D11ShaderResourceView* none = nullptr;
     ID3D11Buffer* noCb = nullptr;
