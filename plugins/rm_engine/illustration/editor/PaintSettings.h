@@ -181,6 +181,8 @@ struct ToolSettings {
     // 描く色ともう 1 つの色 (X で入れ替え)。0..1 の RGBA (ストレートアルファ)。
     RM_PROPERTY(Edit, Label="描く色") Color color{0.f, 0.f, 0.f, 1.f};
     RM_PROPERTY(Edit, Label="もう 1 つの色") Color subColor{1.f, 1.f, 1.f, 1.f};
+    // 色の代わりに「透明」で描く (C): 描いた所・塗った所が透明になる (筆の形や太さはそのまま)。色を選ぶと切れる。
+    RM_PROPERTY(Edit, Label="透明で描く") bool transparent = false;
 };
 
 }  // namespace rm::illustration

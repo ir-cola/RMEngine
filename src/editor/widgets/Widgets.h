@@ -117,6 +117,8 @@ enum class Icon {
     // グラデーション (濃さの変わる縦の線の並んだ四角)・四角の範囲選択 (点線の四角)・投げ縄 (点線の輪とひも)・
     // 変形 (角につまみのある四角)
     Eye, EyeOff, Line, Shapes, Hand, Gradient, SelectRect, Lasso, Transform,
+    // 入れ替える (追いかけ合う 2 本の曲がった矢印: 描く色ともう 1 つの色)
+    Swap,
     // 別の窓に出す (四角から右上へ出る矢印) / 元の場所に戻す (四角へ入る矢印)
     PopOut, PopIn,
 };
@@ -253,6 +255,8 @@ void DrawSwatch(ui::Context& c, const ui::Rect& r, ui::Color color);
 void DrawChecker(ui::Context& c, const ui::Rect& r, float cell = 8.f);
 // 透明度のある色見本 (後ろに市松)。
 void DrawAlphaSwatch(ui::Context& c, const ui::Rect& r, ui::Color color);
+// 色を選ぶボタン (絵のソフトの道具の列: 描く色・もう 1 つの色・透明)。`on`: 使っている色 (アクセントの縁)。
+ui::Context::ButtonResult SwatchButton(ui::Context& c, std::string_view id, const ui::Rect& r, ui::Color color, bool on, std::wstring_view tooltip = {});
 // 色を選ぶ (絵のソフトの「色」): 左に 彩度 (横) と明るさ (縦) の四角、右に色相の帯と透明度の帯 (縦)。
 // h・s・v・a は 0..1 (h は一周)。ドラッグの間ずっと変わり、変わったフレームで true。色相は呼ぶ側が持つ
 // (灰色にしても色相を忘れない)。高さは r.h、四角は高さに合わせた正方形 (幅が足りなければ幅に)。

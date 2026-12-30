@@ -87,6 +87,8 @@ public:
     // 閉じているパネルを、指定した葉のタブとして開く (葉がなければ、メインのツリーの最初の葉)。
     // 開いているパネルは前面に出すだけ。
     bool Open(std::string_view panel, uint32_t leafId);
+    // 開いていないパネルを `nextTo` のすぐ後ろのタブとして足す (前に出ているタブはそのまま)。`nextTo` が開いていない: 何もしない。
+    bool AddBeside(std::string_view panel, std::string_view nextTo);
     // パネルをターゲットのノードの横 / 中へ動かす。Center は葉のターゲットが要る。tabIndex = そのタブの
     // 帯の中での位置 (-1 = 最後)。端はターゲットを分割する (ターゲットが分割なら、グループ全体を包む)。
     bool Dock(std::string_view panel, uint32_t targetId, Zone zone, int tabIndex = -1);

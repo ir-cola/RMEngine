@@ -12,7 +12,7 @@ To try it right away, choose "Navigation sample (3D)" or "Navigation sample (2D)
 
 ## Getting started (3D / top-down 2D)
 
-1. Hierarchy right-click ▸ Add ▸ Navigation ▸ **NavMesh** (in 2D, **NavMesh 2D**). Size it to cover the area
+1. Hierarchy right-click ▸ Add ▸ Navigation ▸ **NavMesh** (in 2D, **NavMesh 2D**), or the add-volume button in the Navigation tab. Size it so the floor and walls (in 2D, the map) fit inside
 2. In the **Navigation** tab press **Bake**. The walkable surface is filled in the map and the scene view
    - With the "Try a path" tool, click two places to see the path and its length
 3. Add ▸ Navigation ▸ **Nav agent**
@@ -38,6 +38,9 @@ When you change shapes, an "out of date" mark appears. Bake again with **Bake** 
 | Nav obstacle | A box you place: agents steer around it, and with **Use moving obstacles** it cuts a hole once it stops |
 
 Area costs and body sizes (agent types) are set in the Navigation tab.
+
+- After changing the body shape of an **agent type**, bake again (the "out of date" mark appears)
+- **Area** costs and "impassable" work without baking again. The first area in the list is the ordinary floor where no area is set
 
 ## 2D tilemaps
 

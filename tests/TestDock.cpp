@@ -53,6 +53,20 @@ RM_TEST(Dock_CloseEverythingLeavesEmptyRoot) {
     CHECK(l.main->IsLeaf() && l.main->tabs.size() == 1);
 }
 
+// 後の版で増えたパネルを、前の版で保存した配置に足す: 相手のすぐ後ろのタブ。前に出ているタブは変えない。
+RM_TEST(Dock_AddBesideKeepsTheActiveTab) {
+    Layout l = Sample();
+    CHECK(l.Activate("bottom2") || l.LeafOf("bottom2")->tabs[static_cast<size_t>(l.LeafOf("bottom2")->active)] == "bottom2");
+    CHECK(l.AddBeside("new", "bottom1"));
+    const Node* leaf = l.LeafOf("new");
+    CHECK(leaf && leaf == l.LeafOf("bottom1"));
+    CHECK(leaf->tabs.size() == 3 && leaf->tabs[0] == "bottom1" && leaf->tabs[1] == "new" && leaf->tabs[2] == "bottom2");
+    CHECK(leaf->tabs[static_cast<size_t>(leaf->active)] == "bottom2");
+    CHECK(!l.AddBeside("new", "left"));        // もう開いている
+    CHECK(!l.AddBeside("other", "nothing"));   // 相手が開いていない
+    CHECK(!l.Contains("other"));
+}
+
 RM_TEST(Dock_CloseActiveTabShowsNeighbour) {
     Layout l = Sample();
     CHECK(l.Activate("bottom2"));

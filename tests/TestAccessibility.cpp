@@ -277,7 +277,8 @@ RM_TEST(GameUi_TextScale_FrameGrowsToItsText) {
     }
     // 「文字に合わせて伸ばす」が無い枠は伸びない。
     fr->growToText = false;
-    const UiNode* f2 = BuildUi(s, screen).Find(frame);
+    const UiTree fixedTree = BuildUi(s, screen);  // (木を残す: 消えた木の中を指すと、たまに落ちる)
+    const UiNode* f2 = fixedTree.Find(frame);
     CHECK(f2 && f2->box.h == 100);
     fr->growToText = true;
     CHECK(BuildUi(s, screen).Find(frame)->box.h > 100);

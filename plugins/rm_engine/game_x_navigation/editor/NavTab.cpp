@@ -824,12 +824,7 @@ private:
             });
         }
         y += kRow + 4;
-        if (volumes_.empty()) {
-            Note(c, {r.x, y, r.w, 64},
-                 flat_ ? Tr(L"シーンに「ナビメッシュ 2D」がありません。「＋ 範囲を置く」か、階層の右クリック ▸ 追加 ▸ ナビ ▸ ナビメッシュ 2D で置き、地図が入る大きさにします。")
-                       : Tr(L"シーンに「ナビメッシュ」がありません。「＋ 範囲を置く」か、階層の右クリック ▸ 追加 ▸ ナビ ▸ ナビメッシュで置き、床と壁が入る大きさにします。"));
-            y += 70;
-        } else {
+        if (!volumes_.empty()) {
             y = DrawVolumeList(c, {r.x, y, r.w, r.Bottom() - y}, host);
             y = DrawBakeRow(c, {r.x, y, r.w, r.Bottom() - y}, host, settings);
         }
@@ -887,7 +882,6 @@ private:
             b.type = &reflect::TypeOf<NavAgentType>();
             b.object = &typeCopy_;
             b.title = TrF(L"エージェントの型「{}」", Utf8ToWide(TrU8(type->name)));
-            b.note = Tr(L"体の形を変えたら、焼き直します (古い印が出ます)");
             b.readOnly = !canEdit;
             blocks.push_back(std::move(b));
         }
@@ -897,7 +891,6 @@ private:
             b.type = &reflect::TypeOf<NavAreaKind>();
             b.object = &areaCopy_;
             b.title = TrF(L"エリア「{}」", Utf8ToWide(TrU8(area->name)));
-            b.note = area->id == 0 ? Tr(L"ふつうの床 (エリアを決めていない所) です") : Tr(L"費用と「通れない」は焼き直さなくても効きます");
             b.readOnly = !canEdit;
             blocks.push_back(std::move(b));
         }

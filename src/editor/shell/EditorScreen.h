@@ -30,6 +30,7 @@
 #include "editor/assets/PreviewView.h"
 #include "editor/dock/DockSpace.h"
 #include "editor/shell/PreviewBench.h"
+#include "editor/shell/ScreenBench.h"
 #include "editor/dock/NamedLayouts.h"
 #include "editor/inspector/Inspector.h"
 #include "editor/lang/Lang.h"
@@ -290,6 +291,8 @@ private:
 
     std::unique_ptr<PreviewView> preview_;    // 選んだアセットのプレビュー (どのソフトでも同じ 1 つ)
     std::unique_ptr<PreviewBench> previewBench_ = PreviewBench::FromEnvironment();  // 確かめる道具 (ふだんは null)
+    std::unique_ptr<ScreenBench> screenBench_ = ScreenBench::FromEnvironment();     // (同じ)
+    ScreenWindow* benchTool_ = nullptr;  // screenBench_ があるときだけ: 最後に開いたソフトの窓
     std::unique_ptr<PreviewWindow> previewWindow_;  // それを別の窓に出しているとき
 
     std::vector<std::unique_ptr<Workspace>> workspaces_;  // 空にはならない

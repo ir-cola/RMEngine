@@ -308,6 +308,17 @@ bool Layout::Close(std::string_view panel) {
     return true;
 }
 
+bool Layout::AddBeside(std::string_view panel, std::string_view nextTo) {
+    if (Contains(panel)) return false;
+    Node* leaf = const_cast<Node*>(LeafOf(nextTo));
+    if (!leaf) return false;
+    const auto at = std::find(leaf->tabs.begin(), leaf->tabs.end(), nextTo) + 1;
+    const int index = static_cast<int>(at - leaf->tabs.begin());
+    leaf->tabs.emplace(at, panel);
+    if (leaf->active >= index) ++leaf->active;
+    return true;
+}
+
 bool Layout::Open(std::string_view panel, uint32_t leafId) {
     if (Contains(panel)) return Activate(panel);
     Node* leaf = FindNode(leafId);

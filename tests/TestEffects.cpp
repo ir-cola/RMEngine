@@ -20,16 +20,21 @@
 #include "rm_engine/particles/runtime/ParticleEffect.h"
 #include "rm_engine/space3d/runtime/Transform.h"
 
+#include <d3d11.h>
 #include <d3dcompiler.h>
 #include <wrl/client.h>
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
+#include <cstdlib>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
 
+#pragma comment(lib, "d3d11.lib")
 #pragma comment(lib, "d3dcompiler.lib")
 
 using namespace rm;
@@ -207,6 +212,81 @@ RM_TEST(Effects_ShapeShaderCompiles) {
         if (FAILED(hr) && errors) std::printf("%s\n", static_cast<const char*>(errors->GetBufferPointer()));
         CHECK(SUCCEEDED(hr));
     }
+}
+
+namespace {
+
+constexpr int kShot = 64;
+
+// 板と輪を、そのままの座標 (-1..1) で 64 x 64 の黒い絵に描いて読む (赤だけ)。空: GPU が使えない。
+std::vector<int> ShapeShot(ID3D11Device* device, ID3D11DeviceContext* ctx, std::span<const ShapeState> shapes) {
+    using Microsoft::WRL::ComPtr;
+    D3D11_TEXTURE2D_DESC td{};
+    td.Width = td.Height = kShot;
+    td.MipLevels = td.ArraySize = 1;
+    td.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    td.SampleDesc.Count = 1;
+    td.BindFlags = D3D11_BIND_RENDER_TARGET;
+    ComPtr<ID3D11Texture2D> target, copy;
+    ComPtr<ID3D11RenderTargetView> rtv;
+    if (FAILED(device->CreateTexture2D(&td, nullptr, &target)) || FAILED(device->CreateRenderTargetView(target.Get(), nullptr, &rtv))) return {};
+    td.BindFlags = 0;
+    td.Usage = D3D11_USAGE_STAGING;
+    td.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    if (FAILED(device->CreateTexture2D(&td, nullptr, &copy))) return {};
+    const float black[4] = {0, 0, 0, 1};
+    ctx->ClearRenderTargetView(rtv.Get(), black);
+    ctx->OMSetRenderTargets(1, rtv.GetAddressOf(), nullptr);
+    const D3D11_VIEWPORT vp{0, 0, kShot, kShot, 0, 1};
+    ctx->RSSetViewports(1, &vp);
+    ShapeRenderer renderer;
+    ShapeView view{{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}, {1, 0, 0}, {0, 1, 0}};
+    renderer.Draw(ctx, shapes, view);
+    CHECK(renderer.TakeProblems().empty());
+    ctx->CopyResource(copy.Get(), target.Get());
+    D3D11_MAPPED_SUBRESOURCE m{};
+    if (FAILED(ctx->Map(copy.Get(), 0, D3D11_MAP_READ, 0, &m))) return {};
+    std::vector<int> out;
+    for (int y = 0; y < kShot; ++y) {
+        const auto* row = static_cast<const uint8_t*>(m.pData) + static_cast<size_t>(y) * m.RowPitch;
+        for (int x = 0; x < kShot; ++x) out.push_back(row[x * 4]);
+    }
+    ctx->Unmap(copy.Get(), 0);
+    return out;
+}
+
+}  // namespace
+
+// 2 つ目からの形も自分の頂点で描く (Direct3D 11 の SV_VertexID は Draw の始まりの番号を含まない: 前は輪の番に、先頭の板を
+// 輪の塗り方でもう一度描き、爆発の真ん中に四角が出ていた)。
+RM_TEST(Effects_EachShapeDrawsItsOwnVertices) {
+    using Microsoft::WRL::ComPtr;
+    ComPtr<ID3D11Device> device;
+    ComPtr<ID3D11DeviceContext> ctx;
+    D3D_FEATURE_LEVEL fl{};
+    HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &device, &fl, &ctx);
+    if (FAILED(hr)) hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &device, &fl, &ctx);
+    CHECK(SUCCEEDED(hr));
+    if (FAILED(hr)) return;
+    ShapeState ball;  // ぼんやりした丸 (画面の真ん中の半分)
+    ball.size = 1;
+    ShapeState ring;
+    ring.kind = ItemKind::Ring;
+    ring.radius = 0.8f;
+    ring.width = 0.2f;
+    const ShapeState both[] = {ball, ring};
+    const auto a = ShapeShot(device.Get(), ctx.Get(), std::span(both, 1));
+    const auto b = ShapeShot(device.Get(), ctx.Get(), std::span(both + 1, 1));
+    const auto ab = ShapeShot(device.Get(), ctx.Get(), both);
+    CHECK(a.size() == kShot * kShot && b.size() == a.size() && ab.size() == a.size());
+    if (a.empty() || b.size() != a.size() || ab.size() != a.size()) return;
+    const auto at = [](const std::vector<int>& p, int x, int y) { return p[static_cast<size_t>(y) * kShot + x]; };
+    CHECK(at(a, 32, 32) > 200);
+    CHECK(at(b, 57, 33) > 200);  // (輪の最後の区切り: 右、少し下)
+    int worst = 0;
+    for (size_t i = 0; i < a.size(); ++i) worst = std::max(worst, std::abs(std::min(a[i] + b[i], 255) - ab[i]));
+    CHECK(worst <= 2);  // 重ねた絵 = 別々に描いた絵の和
+    CHECK(at(ab, 18, 18) <= 2);  // 板の四角の角は黒いまま
 }
 
 RM_TEST(Effects_ParticleTailFromLifeAndTrail) {

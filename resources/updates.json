@@ -3,6 +3,46 @@
   "format": 1,
   "updates": [
     {
+      "version": "0.0.266",
+      "date": "2026-12-30",
+      "items": [
+        {
+          "ja": "イラスト: 道具の設定を「基本・筆先・筆圧・質感…」の組に分けました。見出しを押すとたためます",
+          "en": "Illustration: the tool settings are now split into groups (Basic, Tip, Pressure, Texture and so on). Click a heading to fold it"
+        },
+        {
+          "ja": "イラスト: ペン先を選ぶ一覧が、別のタブ「ペン先」になりました",
+          "en": "Illustration: brushes are now chosen in their own tab, Pen Tips"
+        },
+        {
+          "ja": "イラスト: 道具の下の色を押すと、その場で色を選べます。2 つの色を入れ替えるボタン (X) と、透明で描く色 (C) も増えました",
+          "en": "Illustration: click a color under the tools to pick it right there. There is also a button to swap the two colors (X) and a transparent color to draw with (C)"
+        }
+      ]
+    },
+    {
+      "version": "0.0.265",
+      "date": "2026-12-30",
+      "items": [
+        {
+          "ja": "画面の説明の文を減らして、ヘルプのページへ移しました (Hub のオプション・気候・ナビ・シーンビュー・ゲームの設定)",
+          "en": "Explanations on screen moved to the help pages (Hub options, Climate, Navigation, Scene View, Game settings)"
+        },
+        {
+          "ja": "3D のシーンビュー: G でグリッド配置を切り替えられます",
+          "en": "3D Scene View: G turns grid placement on and off"
+        },
+        {
+          "ja": "ゲームの設定: 起動のロゴのプレビューが、いつも出ているようになりました",
+          "en": "Game settings: the startup logo preview is now always shown"
+        },
+        {
+          "ja": "エフェクト: 爆発などの真ん中に四角が出るのを直しました",
+          "en": "Effects: fixed a square showing in the middle of explosions and similar effects"
+        }
+      ]
+    },
+    {
       "version": "0.0.264",
       "date": "2026-12-28",
       "items": [

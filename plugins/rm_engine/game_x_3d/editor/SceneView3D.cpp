@@ -936,6 +936,7 @@ private:
             if (c.KeyPressed(ui::Key::R)) PickTool(gizmo::Tool::Scale);
             if (c.KeyPressed(ui::Key::X)) ToggleSpace();
             if (c.KeyPressed(ui::Key::Z)) TogglePivot();
+            if (c.KeyPressed(ui::Key::G)) state_.snapAlways = !state_.snapAlways;  // グリッド配置
         }
         return changed;
     }
@@ -2034,8 +2035,8 @@ private:
 
     // 左の縦の列 (グリッド配置・選択・移動・回転・拡縮)。絵の左上に浮かぶ。
     void DrawBar(ui::Context& c, const BarLayout& bar) {
-        // グリッド配置: 押すと切り替え (オンの間はギズモが常にグリッドの幅で動く)。右クリックで幅の箱。
-        const auto grid = w::ToolSquare(c, "tool_grid", bar.grid, w::Icon::Grid, state_.snapAlways, Tr(L"グリッド配置 (右クリックで幅)"));
+        // グリッド配置: 押すか G で切り替え (オンの間はギズモが常にグリッドの幅で動く)。右クリックで幅の箱。
+        const auto grid = w::ToolSquare(c, "tool_grid", bar.grid, w::Icon::Grid, state_.snapAlways, Tr(L"グリッド配置"));
         if (grid.clicked) state_.snapAlways = !state_.snapAlways;
         if (grid.rightClicked) snapOpen_ = !snapOpen_;
         // (ほかのプラグインの道具 - 地形の筆 - を使っている間は、どれも押されていない。押すと道具をやめる: 次のフレーム)
@@ -2063,19 +2064,11 @@ private:
     // それぞれの幅は文字に合わせる (英語でも切れない)。
     void DrawStrip(ui::Context& c, Rect& r) {
         const std::wstring d3 = Tr(L"3D"), d2 = Tr(L"2D");
-        const std::wstring d3Tip = Tr(L"遠近法で見る (奥ほど小さい)。右ドラッグで見回し、Alt + 左ドラッグで回る");
-        const std::wstring d2Tip = Tr(L"同じシーンを正面 (Z の向き) から平行投影で見る (奥へ行っても狭まらない)。ドラッグでずらし、ホイールで大きさを変える");
         const std::array<std::wstring_view, 2> views{d3, d2};
-        const std::array<std::wstring_view, 2> viewTips{d3Tip, d2Tip};
         const std::wstring local = Tr(L"ローカル"), world = Tr(L"ワールド");
-        const std::wstring localTip = Tr(L"選んだ物の向きに合わせる (X で切り替え)"), worldTip = Tr(L"世界の向き (X で切り替え)。大きさは常に物の向き");
         const std::array<std::wstring_view, 2> spaces{local, world};
-        const std::array<std::wstring_view, 2> spaceTips{localTip, worldTip};
         const std::wstring each = Tr(L"それぞれ"), center = Tr(L"中心");
-        const std::wstring eachTip = Tr(L"選んだ物をそれぞれの場所で回す・大きさを変える。ギズモは最後に選んだ物に (Z で切り替え)");
-        const std::wstring centerTip = Tr(L"選んだ物全部の真ん中にギズモを出し、そこを中心に回す・大きさを変える (Z で切り替え)");
         const std::array<std::wstring_view, 2> pivots{each, center};
-        const std::array<std::wstring_view, 2> pivotTips{eachTip, centerTip};
         const std::wstring shadow = Tr(L"影"), sky = Tr(L"空"), finish = Tr(L"仕上げ"), debug = Tr(L"デバッグ");
         const std::wstring shapesSel = Tr(L"形: 選択"), shapesAll = Tr(L"形: 全部");
         const std::wstring lod = Tr(L"LOD");
@@ -2124,47 +2117,41 @@ private:
                                   kFlySpeedMin, kFlySpeedMax));
             }
         }
-        if (const int i = w::Segmented(c, "scene_view_mode", at[0], views, state_.flat ? 1 : 0, viewTips); i >= 0 && (i == 1) != state_.flat) {
+        if (const int i = w::Segmented(c, "scene_view_mode", at[0], views, state_.flat ? 1 : 0); i >= 0 && (i == 1) != state_.flat) {
             state_.flat = i == 1;
             drag_ = Drag::None;  // (始めていたドラッグは、前のカメラのもの)
             log::Info("シーンビュー: {} で見ます", state_.flat ? "2D (平行投影)" : "3D (遠近法)");
         }
-        if (const int i = w::Segmented(c, "gizmo_space", at[1], spaces, static_cast<int>(state_.space), spaceTips); i >= 0) {
+        if (const int i = w::Segmented(c, "gizmo_space", at[1], spaces, static_cast<int>(state_.space)); i >= 0) {
             state_.space = static_cast<gizmo::Space>(i);
         }
-        if (const int i = w::Segmented(c, "gizmo_pivot", at[2], pivots, static_cast<int>(state_.pivot), pivotTips); i >= 0) {
+        if (const int i = w::Segmented(c, "gizmo_pivot", at[2], pivots, static_cast<int>(state_.pivot)); i >= 0) {
             state_.pivot = static_cast<gizmo::Pivot>(i);
         }
         // 影: ライトが床と物に落とす影 (オンの間は強調色)。
         if (w::Button(c, "scene_shadows", at[3], shadow, state_.shadows ? w::ButtonKind::Primary : w::ButtonKind::Secondary)) {
             state_.shadows = !state_.shadows;
         }
-        if (c.IsHovered(at[3])) w::Tooltip(c, Tr(L"光の影を床と物に落とす (光の部品の「影を落とす」に従う。光の部品が無いときは上からの光。押すと切り替え)"));
         // 空: シーンの空をこのビューの後ろにも出す (ゲームビューは常に出す)。
         if (w::Button(c, "scene_sky", at[4], sky, state_.sky ? w::ButtonKind::Primary : w::ButtonKind::Secondary)) {
             state_.sky = !state_.sky;
         }
-        if (c.IsHovered(at[4])) w::Tooltip(c, Tr(L"シーンの「空」をこのシーンビューの後ろにも描く (階層の一番上の行を選ぶと設定できます。ゲームビューにはいつも出る。押すと切り替え)"));
         // 仕上げ: シーンの「仕上げ」(トーンマップ・露出) をこのビューにもかける (ゲームビューは常に)。
         if (w::Button(c, "scene_finish", at[5], finish, state_.post ? w::ButtonKind::Primary : w::ButtonKind::Secondary)) {
             state_.post = !state_.post;
         }
-        if (c.IsHovered(at[5])) w::Tooltip(c, Tr(L"シーンの「仕上げ」(トーンマップ・露出) をこのシーンビューにもかける (階層の一番上の行を選ぶと設定できます。ゲームビューにはいつもかかる。押すと切り替え)"));
         // デバッグ: ゲームのスクリプトが動く間に描く線 (rm::Debug) を、このビューに出す。
         if (w::Button(c, "scene_debug_draw", at[6], debug, state_.debugDraw ? w::ButtonKind::Primary : w::ButtonKind::Secondary)) {
             state_.debugDraw = !state_.debugDraw;
         }
-        if (c.IsHovered(at[6])) w::Tooltip(c, Tr(L"Play 中にスクリプトが rm::Debug で描く線を、このシーンビューに出す (押すと切り替え。ゲームビューにはいつも出る)"));
         // 形: プラグインがシーンの上に見せる線 (物理: コライダー) - 選んだものか、すべてか。
         if (w::Button(c, "scene_shapes", at[7], state_.allShapes ? shapesAll : shapesSel, w::ButtonKind::Secondary)) {
             state_.allShapes = !state_.allShapes;
         }
-        if (c.IsHovered(at[7])) w::Tooltip(c, Tr(L"コライダー (物理の当たりの形) などの線を、選んだ物だけに出すか、全部の物に出すか (押すと切り替え)"));
         // LOD: 自動の LOD の段を色で見る (docs/LOD.md 2-e)。
         if (w::Button(c, "scene_lod_colors", at[8], lod, state_.lodColors ? w::ButtonKind::Primary : w::ButtonKind::Secondary)) {
             state_.lodColors = !state_.lodColors;
         }
-        if (c.IsHovered(at[8])) w::Tooltip(c, Tr(L"モデルを LOD の段の色で描く: 段 0 はそのまま・段 1 は緑・段 2 は黄・段 3 は赤 (押すと切り替え。ゲームビューには出ない)"));
     }
 
     // ギズモの刻み: 1 回に移動・回転・拡大縮小がどれだけ進むか。それと、常にそうかどうか。

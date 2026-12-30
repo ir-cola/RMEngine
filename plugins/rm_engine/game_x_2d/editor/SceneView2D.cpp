@@ -389,18 +389,13 @@ private:
             }
         }
         const std::wstring local = Tr(L"ローカル"), world = Tr(L"ワールド");
-        const std::wstring localTip = Tr(L"選んだ物の向きに合わせる (X で切り替え)"), worldTip = Tr(L"世界の向き (X で切り替え)。大きさは常に物の向き");
         const std::array<std::wstring_view, 2> spaces{local, world};
-        const std::array<std::wstring_view, 2> spaceTips{localTip, worldTip};
-        if (const int i = w::Segmented(c, "gizmo2d_space", bar.space, spaces, static_cast<int>(state_.space), spaceTips); i >= 0) {
+        if (const int i = w::Segmented(c, "gizmo2d_space", bar.space, spaces, static_cast<int>(state_.space)); i >= 0) {
             state_.space = static_cast<gizmo::Space>(i);
         }
         const std::wstring each = Tr(L"それぞれ"), center = Tr(L"中心");
-        const std::wstring eachTip = Tr(L"選んだ物をそれぞれの場所で回す・大きさを変える。ギズモは最後に選んだ物に (Z で切り替え)");
-        const std::wstring centerTip = Tr(L"選んだ物全部の真ん中にギズモを出し、そこを中心に回す・大きさを変える (Z で切り替え)");
         const std::array<std::wstring_view, 2> pivots{each, center};
-        const std::array<std::wstring_view, 2> pivotTips{eachTip, centerTip};
-        if (const int i = w::Segmented(c, "gizmo2d_pivot", bar.pivot, pivots, static_cast<int>(state_.pivot), pivotTips); i >= 0) {
+        if (const int i = w::Segmented(c, "gizmo2d_pivot", bar.pivot, pivots, static_cast<int>(state_.pivot)); i >= 0) {
             state_.pivot = static_cast<gizmo::Pivot>(i);
         }
         // 刻み: 刻みの箱を開く (ドラッグがいつも刻みで動くときは、強調の色)。
@@ -416,12 +411,10 @@ private:
         if (w::Button(c, "scene2d_debug_draw", bar.debug, Tr(L"デバッグ"), state_.debugDraw ? w::ButtonKind::Primary : w::ButtonKind::Secondary)) {
             state_.debugDraw = !state_.debugDraw;
         }
-        if (c.IsHovered(bar.debug)) w::Tooltip(c, Tr(L"Play 中にスクリプトが rm::Debug で描く線を、このシーンビューに出す (押すと切り替え。ゲームビューにはいつも出る)"));
         // 形: プラグインがシーンの上に出す線 (物理: コライダー)。選んだ物の分か、すべての分。
         if (w::Button(c, "scene2d_shapes", bar.shapes, state_.allShapes ? Tr(L"形: 全部") : Tr(L"形: 選択"), w::ButtonKind::Secondary)) {
             state_.allShapes = !state_.allShapes;
         }
-        if (c.IsHovered(bar.shapes)) w::Tooltip(c, Tr(L"コライダー (物理の当たりの形) などの線を、選んだ物だけに出すか、全部の物に出すか (押すと切り替え)"));
     }
 
     // 刻み: 移動・回転・拡大縮小を一度にどれだけ動かすか、それをいつもやるか。ツールと同じビューの

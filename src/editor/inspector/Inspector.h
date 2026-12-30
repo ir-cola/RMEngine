@@ -116,7 +116,7 @@ struct Block {
     // nullopt / null: ふつうの文字の欄。描くたびに尋ねる。構造体の配列の要素の中のフィールドは、`path` が
     // 「配列のフィールドの道 + 要素の番号 + 要素の中の道」(IK の鎖の骨: {chains, 2, bone})。
     std::function<std::optional<std::vector<Choice>>(const reflect::FieldPath& path)> choices;
-    // 欄の代わりに、ブロックが自分で描く中身 (`type` は null。モデルのクリップの帯): `customHeight` が幅に
+    // 欄の上に (`type` が null なら欄の代わりに)、ブロックが自分で描く中身 (モデルのクリップの帯): `customHeight` が幅に
     // 対する高さ、`customDraw` がその四角 (見出しと注記の下) に描く。インスペクターは見出し・たたむ・
     // スクロールだけを受け持ち、編集は描く側が自分で (ソフトの履歴に積んで) する。どちらかが null: 無し。
     std::function<float(ui::Context& c, float width)> customHeight;

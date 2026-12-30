@@ -705,6 +705,30 @@ void DrawIcon(ui::Context& c, const Rect& r, Icon icon, Color color, float size)
             p.Line(cx - h * 0.3f, cy + h * 0.35f, cx - h * 0.55f, cy + h, color, 1.5f);
             break;
         }
+        case Icon::Swap: {
+            // 右回りに追いかけ合う 2 本の弧。先に矢じり。
+            const float h = std::min(r.w, r.h) * 0.34f;
+            constexpr float kHalf = 3.1415927f, kGapAngle = 0.3f;
+            constexpr int kSteps = 12;
+            for (int k = 0; k < 2; ++k) {
+                const float a0 = kHalf * static_cast<float>(k) + kGapAngle, a1 = kHalf * static_cast<float>(k + 1) - kGapAngle;
+                std::vector<Vec2> arc;
+                for (int i = 0; i <= kSteps; ++i) {
+                    const float a = a0 + (a1 - a0) * static_cast<float>(i) / kSteps;
+                    arc.push_back({cx + std::cos(a) * h, cy + std::sin(a) * h});
+                }
+                p.Polyline(arc, color, 1.6f);
+                const Vec2 tip = arc.back();
+                const float back = a1 + kHalf * 1.5f;  // 進む向きの反対
+                std::vector<Vec2> head;
+                for (const float side : {-0.75f, 0.75f}) {
+                    if (side > 0) head.push_back(tip);
+                    head.push_back({tip.x + std::cos(back + side) * h * 0.6f, tip.y + std::sin(back + side) * h * 0.6f});
+                }
+                p.Polyline(head, color, 1.6f);
+            }
+            break;
+        }
         case Icon::PopOut:
         case Icon::PopIn: {
             // 右上の開いた四角と、その角を通る矢印 (出る: 先が右上 / 戻る: 先が左下)。
@@ -1345,6 +1369,18 @@ void DrawAlphaSwatch(ui::Context& c, const Rect& r, ui::Color color) {
     c.P().FillRect(r, color);
     c.PopClip();
     c.P().StrokeRoundRect(r, 2, theme::Border);
+}
+
+ui::Context::ButtonResult SwatchButton(ui::Context& c, std::string_view idStr, const Rect& r, ui::Color color, bool on, std::wstring_view tooltip) {
+    const ui::Context::ButtonResult b = c.ButtonBehavior(c.MakeId(idStr), r);
+    DrawAlphaSwatch(c, r.Inset(3, 3, 3, 3), color);
+    if (on) {
+        c.P().StrokeRoundRect(r, 4, theme::Accent, 2.f);
+    } else if (b.hovered) {
+        c.P().StrokeRoundRect(r, 4, theme::TextDim);
+    }
+    if (b.hovered && !tooltip.empty()) Tooltip(c, tooltip);
+    return b;
 }
 
 bool ColorPicker(ui::Context& c, std::string_view idStr, const Rect& r, float& h, float& s, float& v, float& a) {
